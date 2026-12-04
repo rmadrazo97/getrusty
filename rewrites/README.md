@@ -1,6 +1,6 @@
 # Rewrites
 
-Each Rust rewrite lives in its own folder here, `rewrites/<slug>/`, with the same slug as its catalogue entry in `public/catalog/apps.json`. None exists yet.
+Each Rust rewrite lives in its own folder here, `rewrites/<slug>/`, with the same slug as its catalogue entry in `public/catalog/apps.json`. The first one, `maccy-alternative/` (a clipboard manager, an alternative to Maccy), exists; see its README.
 
 A rewrite starts as an accepted app request in the factory (a Spec or Program route). When it ships, its catalogue entry moves from `placeholder` or `planned` to `beta`, and its `downloads` list GitHub Releases assets.
 
