@@ -35,7 +35,7 @@ deploy.yml deploys to Firebase Hosting on push to main
 | CI on every push and pull request, inside the CI credential check (push and pull_request only, read-only `permissions`, no secrets, no environment, actions pinned to full SHAs) | `.github/workflows/ci.yml` (checked with the factory's own `checkWorkflow`) |
 | Deploys from your CI, never from a run | `.github/workflows/deploy.yml` (push to `main` only: outside the check's scope) |
 | Workflows with credentials stay out of scope | `intake.yml` (schedule and workflow_dispatch only) |
-| `CODEOWNERS` is `* @<owner>` | `.github/CODEOWNERS` |
+| `CODEOWNERS` is `* @<owner>` | `CODEOWNERS` (root, from `asf-init`) |
 | A test command that is deterministic (the baseline runs it three times) | `npm ci`, `npm test` (no dependencies, no network) |
 | No secrets in the tree (onboarding's secret scan) | Firebase web config served by Hosting at `/__/firebase/init.json`, not committed |
 | `AGENTS.md` | A factual first draft; onboarding rewrites it and you review it |
