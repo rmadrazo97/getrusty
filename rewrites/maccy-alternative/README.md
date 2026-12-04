@@ -75,7 +75,7 @@ The Settings window shows the exact folder. History never leaves your machine: t
 - Auto-paste on macOS needs Accessibility permission.
 
 ## Building from source
-
+You need Rust. `rust-toolchain.toml` pins the compiler CI uses (1.91.1); with rustup it is installed for you. On Linux, install the desktop libraries CI uses:
 You need Rust (stable). On Linux, install the desktop libraries CI uses:
 
 ```sh
