@@ -31,7 +31,7 @@
         ]
       },
       {
-        "source": "/catalog/**",
+        "source": "**/*.@(html|js|css|json)",
         "headers": [
           {
             "key": "Cache-Control",
