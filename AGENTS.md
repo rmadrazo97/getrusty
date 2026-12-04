@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Source commit: `902b3b7c1e28fdee959cfc6be383d07c61efd798`
+Source commit: `6d944b135ec3` (main after the proof of concept, #1)
 
 Rusty is a catalogue of lightweight Rust alternatives to heavy desktop apps, with public intake: visitors request apps and vote, and report bugs or ask for features on listed apps. It is a proof of concept, built and maintained through agentic-software-factory. Pitch: `docs/pitch.md`. Factory integration: `docs/factory.md`.
 
