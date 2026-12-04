@@ -1,0 +1,13 @@
+# Pinned so CI (scripts/ci-rust.sh) and packaging build, test and lint with the same compiler
+# and clippy on every OS, instead of whatever "stable" is on the day. The targets are the ones
+# .github/workflows/release.yml packages, so cross builds on the macOS runner work too.
+[toolchain]
+channel = "1.91.1"
+profile = "minimal"
+components = ["clippy"]
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+  "x86_64-unknown-linux-gnu",
+]
