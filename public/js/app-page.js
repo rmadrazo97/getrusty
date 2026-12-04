@@ -1,7 +1,7 @@
 // One catalogue entry: bug reports and feature requests, stored in Firestore `reports/{id}`
 // with kind "bug" or "feature". A scheduled job forwards each one to the factory's tracker.
 import { backend, clean, LIMITS, visitorId } from './backend.js';
-import { el, loadCatalog, statusTag } from './catalog.js';
+import { creditLine, el, loadCatalog, statusTag } from './catalog.js';
 
 const slug = new URLSearchParams(location.search).get('app') ?? '';
 const head = document.getElementById('app-head');
@@ -72,6 +72,7 @@ async function main() {
     el('div', {}, statusTag(app.status)),
     el('h1', {}, app.name),
     el('p', { class: 'lede' }, `Alternative to ${app.alternativeTo}. ${app.summary}`),
+    creditLine(app),
   );
   for (const t of tabs) t.addEventListener('click', () => setKind(t.dataset.kind));
   setKind('bug');

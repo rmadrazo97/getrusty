@@ -1,12 +1,14 @@
 // Rusty's product rules, as code. `npm test` runs them (tests/guardrails.test.mjs), so a change
 // that breaks one fails CI. The rules:
-//   1. A catalogue entry is "an alternative to X": its name never contains X, and no text in the
-//      repo calls one "X in Rust".
+//   1. A catalogue entry is "an alternative to X": its name is either free of X or exactly
+//      "X alternative" / "Alternative to X", and no text in the repo calls one "X in Rust".
 //   2. No logos or artwork of other apps: the only images allowed are Rusty's own, in
 //      public/brand/ (and public/favicon.svg), and catalogue entries have no image fields.
 //   3. One phrase is banned everywhere (the name of a certain vendor's app marketplace). It is
 //      built from parts here so this file does not contain it.
-//   4. A placeholder entry has no downloads; every download is a GitHub Releases asset over https.
+//   4. A placeholder or requested entry has no downloads; every download is a GitHub Releases
+//      asset over https.
+//   5. An entry based on an open-source project credits it: project, https URL and licence.
 import { readdir, readFile } from 'node:fs/promises';
 import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,8 +19,10 @@ export const BANNED_PHRASE = new RegExp(['app', 'store'].join('[\\s_-]*'), 'i');
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.avif', '.bmp', '.icns']);
 const TEXT_EXT = new Set(['.md', '.html', '.css', '.js', '.mjs', '.json', '.yml', '.yaml', '.rules', '.txt', '.toml', '.rs']);
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', '.firebase']);
-const ENTRY_KEYS = ['slug', 'name', 'alternativeTo', 'status', 'summary', 'category', 'platforms', 'downloads', 'source'];
-const STATUSES = ['placeholder', 'planned', 'beta', 'stable'];
+const ENTRY_KEYS = ['slug', 'name', 'alternativeTo', 'status', 'summary', 'category', 'platforms', 'downloads', 'source', 'credit'];
+const CREDIT_KEYS = ['project', 'url', 'license'];
+const STATUSES = ['placeholder', 'requested', 'planned', 'beta', 'stable'];
+const NOT_BUILT = ['placeholder', 'requested', 'planned'];
 const PLATFORMS = ['macos', 'windows', 'linux'];
 const RELEASE_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/releases\/download\/[^\s]+$/;
 
@@ -56,8 +60,10 @@ export function checkCatalog(data) {
     }
     if (!STATUSES.includes(app.status)) problems.push(`${at}: status must be one of ${STATUSES.join(', ')}`);
     if (typeof app.name === 'string' && typeof app.alternativeTo === 'string' && app.alternativeTo.trim()) {
-      if (new RegExp(escape(app.alternativeTo.trim()), 'i').test(app.name)) {
-        problems.push(`${at}: the name must not contain "${app.alternativeTo}"; list it as an alternative`);
+      const alt = escape(app.alternativeTo.trim());
+      const allowed = new RegExp(`^(${alt} alternative|alternative to ${alt})$`, 'i');
+      if (new RegExp(alt, 'i').test(app.name) && !allowed.test(app.name.trim())) {
+        problems.push(`${at}: the name may contain "${app.alternativeTo}" only as "${app.alternativeTo} alternative" or "Alternative to ${app.alternativeTo}"`);
       }
     }
     if (typeof app.name === 'string' && /\bin rust\b/i.test(app.name)) problems.push(`${at}: the name must not say "in Rust"`);
@@ -70,7 +76,7 @@ export function checkCatalog(data) {
     if (!Array.isArray(app.downloads)) {
       problems.push(`${at}: downloads must be a list`);
     } else {
-      if (app.status === 'placeholder' && app.downloads.length) problems.push(`${at}: a placeholder has no downloads`);
+      if (NOT_BUILT.includes(app.status) && app.downloads.length) problems.push(`${at}: a ${app.status} entry has no downloads`);
       for (const d of app.downloads) {
         if (!d || !PLATFORMS.includes(d.platform) || typeof d.url !== 'string' || !RELEASE_URL.test(d.url)) {
           problems.push(`${at}: each download is {platform, url} with a GitHub Releases https URL`);
@@ -79,6 +85,15 @@ export function checkCatalog(data) {
     }
     if (app.source !== null && (typeof app.source !== 'string' || !app.source.startsWith('https://github.com/'))) {
       problems.push(`${at}: source is null or a https://github.com/ URL`);
+    }
+    if (app.credit !== null && app.credit !== undefined) {
+      const c = app.credit;
+      const ok =
+        typeof c === 'object' &&
+        Object.keys(c).every((k) => CREDIT_KEYS.includes(k)) &&
+        CREDIT_KEYS.every((k) => typeof c[k] === 'string' && c[k].trim()) &&
+        c.url.startsWith('https://');
+      if (!ok) problems.push(`${at}: credit is null or {project, url (https), license}`);
     }
   }
   return problems;

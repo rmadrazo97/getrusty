@@ -70,6 +70,13 @@ Agents cannot do these: they need your GitHub admin, your terminal, or a credent
    Optional variables: `RUSTY_VOTE_THRESHOLD`, `RUSTY_MAX_ISSUES`, `RUSTY_FIREBASE_PROJECT`, `RUSTY_TRACKER_OWNER`, `RUSTY_TRACKER_NAME`, `RUSTY_TRACKER_LABEL`, `RUSTY_FACTORY_APP`.
 6. **Deploy on merge** (optional; the README has the manual deploy): add a service account key with the Firebase Hosting Admin and Firebase Rules Admin roles as the secret `FIREBASE_SERVICE_ACCOUNT`.
 
+7. **Release the first request.** The first rewrite, a Maccy alternative, is filed as tracker issue [#8](https://github.com/rmadrazo97/agentic-software-factory/issues/8) (`GH-8`) with `app:getrusty` and `rusty:app-request`, but **without** the `factory` poll label: today the running service would place it on `asf-gui`, the only request app. Once steps 1 and 4 are done:
+   ```sh
+   gh issue edit 8 -R rmadrazo97/agentic-software-factory --add-label factory
+   factory needs-you          # GH-8 appears once triaged
+   factory brief GH-8 && factory accept GH-8
+   ```
+
 Your own requests, without the site: `factory request --app getrusty "<text>"`.
 
 ## Known limits

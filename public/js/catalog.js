@@ -22,8 +22,20 @@ export function el(tag, attrs = {}, ...children) {
 }
 
 export function statusTag(status) {
-  const labels = { placeholder: 'Placeholder', planned: 'Planned', beta: 'Beta', stable: 'Stable' };
+  const labels = { placeholder: 'Placeholder', requested: 'Requested', planned: 'Planned', beta: 'Beta', stable: 'Stable' };
   return el('span', { class: `tag ${status === 'placeholder' ? 'placeholder' : ''}` }, labels[status] ?? status);
+}
+
+/** "Based on the ideas of <project> (<license>)", linked; the other app's name only, never its logo. */
+export function creditLine(app) {
+  if (!app.credit) return null;
+  return el(
+    'p',
+    { class: 'credit' },
+    'Credit: inspired by ',
+    el('a', { href: app.credit.url, rel: 'noopener' }, app.credit.project),
+    ` (${app.credit.license} license). Independent project, not affiliated with ${app.credit.project}.`,
+  );
 }
 
 export function appCard(app) {
@@ -37,6 +49,7 @@ export function appCard(app) {
     el('h3', {}, app.name),
     el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
     el('p', {}, app.summary),
+    creditLine(app),
     el(
       'div',
       { class: 'actions' },

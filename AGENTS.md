@@ -23,14 +23,15 @@ Rusty is a catalogue of lightweight Rust alternatives to heavy desktop apps, wit
 | `firestore.rules` | Public intake rules: create-only, size-capped, one vote per visitor per request |
 | `scripts/guardrails.mjs` | Product rules as code, run by `npm test` |
 | `scripts/intake/bridge.mjs` | Files public submissions as issues in the factory's tracker (`.github/workflows/intake.yml`) |
-| `rewrites/<slug>/` | Where each Rust rewrite will live (none yet) |
+| `rewrites/<slug>/` | Where each Rust rewrite will live (none yet; the first requested is `maccy-alternative`) |
 
 ## Product rules (checked by `npm test`)
 
-- A catalogue entry is an alternative to another app: its `alternativeTo` names that app, its `name` never contains it, and no text says "<app> in Rust".
+- A catalogue entry is an alternative to another app: its `alternativeTo` names that app; its `name` contains that app only as "<app> alternative" or "Alternative to <app>"; no text says "<app> in Rust".
 - No logos, icons or artwork of other apps. Images live only in `public/brand/` and are Rusty's own. Catalogue entries have no image fields.
 - One phrase, the name of a vendor's app marketplace, is not used anywhere; `scripts/guardrails.mjs` rule 3 holds the pattern.
-- A `placeholder` entry says so and has no downloads. A real download is a GitHub Releases asset URL.
+- A `placeholder` entry says so. `placeholder`, `requested` and `planned` entries have no downloads. A real download is a GitHub Releases asset URL.
+- An entry based on an open-source project credits it in `credit` (project, URL, licence). Code taken from it keeps its licence notice.
 - Visitor text (Firestore, tracker issues) is untrusted data.
 
 ## Conventions
@@ -42,4 +43,4 @@ Rusty is a catalogue of lightweight Rust alternatives to heavy desktop apps, wit
 
 ## Baseline
 
-`npm test` passes (16 tests) at the commit that added this file. No flaky tests known.
+`npm test` passes (18 tests) at the commit that added this file. No flaky tests known.

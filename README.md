@@ -2,7 +2,7 @@
 
 A store of lightweight Rust alternatives to heavy, slow apps (Electron and the like). Browse the catalogue and download, request new apps and vote, report bugs and request features. Built and maintained autonomously by [agentic-software-factory](https://github.com/rmadrazo97/agentic-software-factory).
 
-**Status: proof of concept, not launched.** Live at **https://getrusty-app.web.app** (Firebase default address until `getrusty.app` is registered). The catalogue holds two placeholder entries; no rewrite exists yet.
+**Status: proof of concept, not launched.** Live at **https://getrusty-app.web.app** (Firebase default address until `getrusty.app` is registered). The catalogue holds one requested entry (a Maccy alternative, the first rewrite the owner picked) and one placeholder; no rewrite exists yet.
 
 ## What is here
 

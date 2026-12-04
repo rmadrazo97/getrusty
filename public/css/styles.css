@@ -105,6 +105,7 @@ h2 { font-size: 22px; margin: 32px 0 12px; }
 .card h3 { margin: 0 0 4px; font-size: 18px; }
 .card .alt { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
 .card p { margin: 0 0 12px; }
+.credit { color: var(--muted); font-size: 13px; }
 .card .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
 .tag {

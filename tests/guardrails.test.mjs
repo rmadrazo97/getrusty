@@ -16,6 +16,7 @@ const valid = {
   platforms: [],
   downloads: [],
   source: null,
+  credit: null,
 };
 
 test('the catalogue follows the product rules', () => {
@@ -28,7 +29,7 @@ test('the repo has no banned phrase, no "<app> in Rust" and no outside images', 
 
 test('a name that contains the app it replaces is refused', () => {
   const problems = checkCatalog({ version: 1, apps: [{ ...valid, name: 'Bigchat Lite' }] });
-  assert.ok(problems.some((p) => p.includes('must not contain')));
+  assert.ok(problems.some((p) => p.includes('may contain')));
 });
 
 test('a name that says "in Rust" is refused', () => {
@@ -41,10 +42,27 @@ test('a logo field is refused', () => {
   assert.ok(problems.some((p) => p.includes('unknown field "logo"')));
 });
 
-test('a placeholder with a download is refused', () => {
+test('a placeholder or requested entry with a download is refused', () => {
   const downloads = [{ platform: 'macos', url: 'https://github.com/o/r/releases/download/v1/a.dmg' }];
-  const problems = checkCatalog({ version: 1, apps: [{ ...valid, downloads }] });
-  assert.ok(problems.some((p) => p.includes('no downloads')));
+  for (const status of ['placeholder', 'requested']) {
+    const problems = checkCatalog({ version: 1, apps: [{ ...valid, status, downloads }] });
+    assert.ok(problems.some((p) => p.includes('no downloads')), status);
+  }
+});
+
+test('"<app> alternative" and "Alternative to <app>" are the only names that may contain the app', () => {
+  for (const name of ['Bigchat alternative', 'Alternative to Bigchat']) {
+    assert.deepEqual(checkCatalog({ version: 1, apps: [{ ...valid, status: 'requested', name }] }), [], name);
+  }
+  const problems = checkCatalog({ version: 1, apps: [{ ...valid, status: 'requested', name: 'Bigchat Next' }] });
+  assert.ok(problems.some((p) => p.includes('may contain')));
+});
+
+test('a credit names the project, an https URL and the licence', () => {
+  const credit = { project: 'Bigchat', url: 'https://github.com/o/bigchat', license: 'MIT' };
+  assert.deepEqual(checkCatalog({ version: 1, apps: [{ ...valid, credit }] }), []);
+  const bad = checkCatalog({ version: 1, apps: [{ ...valid, credit: { project: 'Bigchat', url: 'http://x' } }] });
+  assert.ok(bad.some((p) => p.includes('credit')));
 });
 
 test('a download outside GitHub Releases is refused', () => {

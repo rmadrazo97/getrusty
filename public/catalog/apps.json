@@ -2,15 +2,20 @@
   "version": 1,
   "apps": [
     {
-      "slug": "example-chat",
-      "name": "Example: Team Chat",
-      "alternativeTo": "Slack",
-      "status": "placeholder",
-      "summary": "Placeholder entry showing how a listing will look. Nothing has been built yet: there is no download.",
-      "category": "Communication",
+      "slug": "maccy-alternative",
+      "name": "Maccy alternative",
+      "alternativeTo": "Maccy",
+      "status": "requested",
+      "summary": "A lighter, modern-looking clipboard manager written in Rust, with Maccy's core features: clipboard history, search, pinning, a global hotkey and paste. Native Rust UI, no webview. macOS first, then Windows and Linux. Requested: not built yet, no download.",
+      "category": "Utilities",
       "platforms": [],
       "downloads": [],
-      "source": null
+      "source": null,
+      "credit": {
+        "project": "Maccy",
+        "url": "https://github.com/p0deje/Maccy",
+        "license": "MIT"
+      }
     },
     {
       "slug": "example-notes",
@@ -21,7 +26,8 @@
       "category": "Productivity",
       "platforms": [],
       "downloads": [],
-      "source": null
+      "source": null,
+      "credit": null
     }
   ]
 }
