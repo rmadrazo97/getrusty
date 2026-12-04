@@ -1,0 +1,12 @@
+{
+  "name": "getrusty",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rusty: a catalogue of lightweight Rust alternatives to heavy apps (proof of concept).",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "intake:dry-run": "DRY_RUN=1 node scripts/intake/bridge.mjs"
+  }
+}

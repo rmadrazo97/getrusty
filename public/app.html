@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>App · Rusty</title>
+  <meta name="description" content="Rusty: lightweight Rust alternatives to heavy desktop apps. Request apps, vote, and report bugs.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="banner">Proof of concept, not launched. Catalogue entries marked "Placeholder" are examples: nothing has been built yet.</div>
+  <header class="site">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/brand/rusty.svg" alt="">Rusty</a>
+      <nav class="site" aria-label="Main">
+        <a href="/">Catalogue</a>
+        <a href="/requests.html">Request an app</a>
+        <a href="/about.html">How it works</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="wrap">
+      <div id="app-head"><p class="empty">Loading…</p></div>
+      <div class="tabs" role="tablist">
+        <button class="btn" role="tab" data-kind="bug" aria-selected="true">Report a bug</button>
+        <button class="btn" role="tab" data-kind="feature" aria-selected="false">Request a feature</button>
+      </div>
+      <form id="report-form" class="stack">
+        <label>Title
+          <input name="title" required minlength="5" maxlength="120" autocomplete="off">
+        </label>
+        <label>Details <span class="hint" data-only="bug">What did you do, what happened, what did you expect?</span><span class="hint" data-only="feature" hidden>What should it do, and why do you need it?</span>
+          <textarea name="details" required minlength="10" maxlength="2000"></textarea>
+        </label>
+        <label data-only="bug">Version <span class="hint">optional</span>
+          <input name="version" maxlength="40" autocomplete="off">
+        </label>
+        <label data-only="bug">Operating system <span class="hint">optional</span>
+          <input name="os" maxlength="40" placeholder="For example: macOS 15, Windows 11, Ubuntu 24.04" autocomplete="off">
+        </label>
+        <p class="hint">Do not include personal details: reports are public.</p>
+        <div><button class="btn primary" type="submit">Send bug report</button></div>
+      </form>
+      <div id="report-notice" class="notice" role="status" hidden></div>
+      <section id="reports-section">
+        <h2>Reported so far</h2>
+        <div id="reports" class="list" aria-live="polite"><p class="empty">Loading…</p></div>
+      </section>
+    </div>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>Rusty lists independent, lightweight alternatives written in Rust. Rusty is not affiliated with, or endorsed by, the makers of the apps it offers alternatives to; their names are their owners' trademarks and are used only to describe what each alternative replaces.</p>
+    </div>
+  </footer>
+  <script type="module" src="/js/app-page.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "slug": "example-chat",
+      "name": "Example: Team Chat",
+      "alternativeTo": "Slack",
+      "status": "placeholder",
+      "summary": "Placeholder entry showing how a listing will look. Nothing has been built yet: there is no download.",
+      "category": "Communication",
+      "platforms": [],
+      "downloads": [],
+      "source": null
+    },
+    {
+      "slug": "example-notes",
+      "name": "Example: Notes",
+      "alternativeTo": "Obsidian",
+      "status": "placeholder",
+      "summary": "Placeholder entry showing how a listing will look. Nothing has been built yet: there is no download.",
+      "category": "Productivity",
+      "platforms": [],
+      "downloads": [],
+      "source": null
+    }
+  ]
+}

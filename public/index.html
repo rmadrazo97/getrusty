@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rusty</title>
+  <meta name="description" content="Rusty: lightweight Rust alternatives to heavy desktop apps. Request apps, vote, and report bugs.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="banner">Proof of concept, not launched. Catalogue entries marked "Placeholder" are examples: nothing has been built yet.</div>
+  <header class="site">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/brand/rusty.svg" alt="">Rusty</a>
+      <nav class="site" aria-label="Main">
+        <a href="/" aria-current="page">Catalogue</a>
+        <a href="/requests.html">Request an app</a>
+        <a href="/about.html">How it works</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="wrap">
+      <h1>Light, fast alternatives to heavy apps</h1>
+      <p class="lede">Rusty collects alternatives to bloated desktop apps, rewritten in Rust. Every app here is built and maintained by an autonomous software factory: request an app, vote, report bugs and ask for features.</p>
+      <div id="catalog" class="grid" aria-live="polite"><p class="empty">Loading the catalogue…</p></div>
+      <h2>Missing something?</h2>
+      <p><a class="btn primary" href="/requests.html">Request an app</a></p>
+    </div>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>Rusty lists independent, lightweight alternatives written in Rust. Rusty is not affiliated with, or endorsed by, the makers of the apps it offers alternatives to; their names are their owners' trademarks and are used only to describe what each alternative replaces.</p>
+    </div>
+  </footer>
+  <script type="module" src="/js/home.js"></script>
+</body>
+</html>
