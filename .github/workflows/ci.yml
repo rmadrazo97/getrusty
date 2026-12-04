@@ -23,3 +23,52 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm test
+
+
+  # Every Rust rewrite (rewrites/<slug>/Cargo.toml) builds, tests and lints on all three platforms
+  # (scripts/ci-rust.sh; skips cleanly while no rewrite exists). One job per OS: the factory's
+  # CI check wants a literal runner label.
+  rust-linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Linux desktop libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libx11-dev libxi-dev libxtst-dev libxdo-dev libgtk-3-dev \
+            libayatana-appindicator3-dev libwayland-dev libssl-dev pkg-config
+      - name: Build and test each rewrite
+        run: bash scripts/ci-rust.sh
+
+  rust-macos:
+    runs-on: macos-14
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build and test each rewrite
+        run: bash scripts/ci-rust.sh
+
+  rust-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build and test each rewrite
+        run: bash scripts/ci-rust.sh

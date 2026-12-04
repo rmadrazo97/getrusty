@@ -1,0 +1,112 @@
+# Release one rewrite to GitHub Releases on macOS, Windows and Linux.
+# Trigger: push a tag `<slug>-v<version>` (e.g. `maccy-alternative-v0.1.0`), or run it by hand.
+# Outside agentic-software-factory's CI credential check (tag push and workflow_dispatch only),
+# so it may write releases. Only people push tags; factory runs cannot change this file.
+#
+# Contract with each rewrite: `rewrites/<slug>/scripts/package.sh <rust-target> <out-dir>`
+# builds the release binary for that target and writes the finished assets (.dmg/.zip/.tar.gz,
+# named `<slug>-<version>-<platform>.<ext>`) into <out-dir>. It runs under bash on every OS.
+name: release
+
+on:
+  push:
+    tags: ['*-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release, e.g. maccy-alternative-v0.1.0'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      slug: ${{ steps.parse.outputs.slug }}
+      version: ${{ steps.parse.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - id: parse
+        run: |
+          [[ "$TAG" =~ ^([a-z0-9-]+)-v([0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?)$ ]] || { echo "bad tag $TAG"; exit 1; }
+          slug="${BASH_REMATCH[1]}"; version="${BASH_REMATCH[2]}"
+          test -f "rewrites/$slug/Cargo.toml" || { echo "no rewrite rewrites/$slug"; exit 1; }
+          test -f "rewrites/$slug/scripts/package.sh" || { echo "no rewrites/$slug/scripts/package.sh"; exit 1; }
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"; echo "version=$version" >> "$GITHUB_OUTPUT"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "${{ steps.parse.outputs.slug }} ${{ steps.parse.outputs.version }}" \
+              --notes "Built by .github/workflows/release.yml from $TAG. macOS builds are not notarized yet: right-click the app and choose Open the first time."
+
+  build:
+    needs: create
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, target: aarch64-apple-darwin }
+          - { os: macos-14, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libx11-dev libxi-dev libxtst-dev libxdo-dev libgtk-3-dev \
+            libayatana-appindicator3-dev libwayland-dev libssl-dev pkg-config
+      - run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add "${{ matrix.target }}"
+      - name: Package
+        env:
+          VERSION: ${{ needs.create.outputs.version }}
+        run: |
+          mkdir -p dist
+          bash "rewrites/${{ needs.create.outputs.slug }}/scripts/package.sh" "${{ matrix.target }}" "$PWD/dist"
+          ls -l dist
+          test -n "$(ls dist)" || { echo "package.sh wrote nothing"; exit 1; }
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
