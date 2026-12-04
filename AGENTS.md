@@ -1,5 +1,7 @@
 # AGENTS.md
 
+Source commit: `902b3b7c1e28fdee959cfc6be383d07c61efd798`
+
 Rusty is a catalogue of lightweight Rust alternatives to heavy desktop apps, with public intake: visitors request apps and vote, and report bugs or ask for features on listed apps. It is a proof of concept, built and maintained through agentic-software-factory. Pitch: `docs/pitch.md`. Factory integration: `docs/factory.md`.
 
 ## Commands
@@ -43,4 +45,14 @@ Rusty is a catalogue of lightweight Rust alternatives to heavy desktop apps, wit
 
 ## Baseline
 
-`npm test` passes (18 tests) at the commit that added this file. No flaky tests known.
+The onboarding detector found one command: test `npm run test` (same as `npm test`, runs `node --test tests/*.test.mjs`). It found no install, build, lint or format command. CI: `.github/workflows/ci.yml` (Node 22, `npm ci` then `npm test`), plus `deploy.yml` and `intake.yml`.
+
+Onboarding baseline at the source commit: no build step (counted as passed); `npm run test` passed in all three runs (18 tests); 0 failing, 0 flaky. No smoke check.
+
+## Risks and gaps
+
+- No lint or format tool is configured; match the existing style by hand.
+- Tests cover only `scripts/guardrails.mjs` and `scripts/intake/bridge.mjs` (`tests/`). The site's JS in `public/js/` and `firestore.rules` have no automated tests; the local emulator run needs Java and is not part of the baseline.
+- Most changed files so far: `README.md`, `scripts/intake/bridge.mjs`, `docs/factory.md`, `scripts/guardrails.mjs`, `public/css/styles.css`, `public/js/app-page.js`, `public/js/requests.js`. History is short (3 commits), so these are weak signals.
+- `scripts/guardrails.mjs` and `tests/guardrails.test.mjs`, and `scripts/intake/bridge.mjs` and `tests/bridge.test.mjs`, are paired: change them together.
+- `rewrites/` holds only a README; no rewrite exists yet.
