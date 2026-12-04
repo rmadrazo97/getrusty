@@ -1,7 +1,7 @@
 // Rusty's product rules, as code. `npm test` runs them (tests/guardrails.test.mjs), so a change
 // that breaks one fails CI. The rules:
 //   1. A catalogue entry is "an alternative to X": its name is either free of X or exactly
-//      "X alternative" / "Alternative to X", and no text in the repo calls one "X in Rust".
+//      "X alternative" / "Alternative to X", and nothing on the site (public/) calls one "X in Rust".
 //   2. No logos or artwork of other apps: the only images allowed are Rusty's own, in
 //      public/brand/ (and public/favicon.svg), and catalogue entries have no image fields.
 //   3. One phrase is banned everywhere (the name of a certain vendor's app marketplace). It is
@@ -113,7 +113,10 @@ export async function checkTree(alternatives) {
     if (rel === 'package-lock.json') continue;
     const text = await readFile(path, 'utf8');
     if (BANNED_PHRASE.test(text)) problems.push(`${rel}: uses a banned phrase (see scripts/guardrails.mjs, rule 3)`);
-    for (const re of inRust) if (re.test(text)) problems.push(`${rel}: says "<app> in Rust"; say "alternative to <app>"`);
+    // What visitors see: the site. Specs and notes may quote the rule itself.
+    if (rel.startsWith('public/')) {
+      for (const re of inRust) if (re.test(text)) problems.push(`${rel}: says "<app> in Rust"; say "alternative to <app>"`);
+    }
   }
   return problems;
 }

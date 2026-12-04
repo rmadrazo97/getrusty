@@ -52,7 +52,7 @@ export function filedIds(issues) {
   const ids = new Set();
   const re = new RegExp(`^${MARKER} ((?:requests|reports)/[A-Za-z0-9]{1,64})$`, 'm');
   for (const issue of issues) {
-    const m = re.exec(issue.body ?? '');
+    const m = re.exec(String(issue.body ?? '').replace(/\r\n?/g, '\n'));
     if (m) ids.add(m[1]);
   }
   return ids;

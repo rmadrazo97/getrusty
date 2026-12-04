@@ -27,7 +27,7 @@ Rusty is a catalogue of lightweight Rust alternatives to heavy desktop apps, wit
 
 ## Product rules (checked by `npm test`)
 
-- A catalogue entry is an alternative to another app: its `alternativeTo` names that app; its `name` contains that app only as "<app> alternative" or "Alternative to <app>"; no text says "<app> in Rust".
+- A catalogue entry is an alternative to another app: its `alternativeTo` names that app; its `name` contains that app only as "<app> alternative" or "Alternative to <app>"; nothing on the site (`public/`) says "<app> in Rust".
 - No logos, icons or artwork of other apps. Images live only in `public/brand/` and are Rusty's own. Catalogue entries have no image fields.
 - One phrase, the name of a vendor's app marketplace, is not used anywhere; `scripts/guardrails.mjs` rule 3 holds the pattern.
 - A `placeholder` entry says so. `placeholder`, `requested` and `planned` entries have no downloads. A real download is a GitHub Releases asset URL.

@@ -41,8 +41,13 @@ test('an app request names the app it is an alternative to and its votes', () =>
 });
 
 test('filedIds reads the marker line of each issue', () => {
-  const ids = filedIds([{ body: 'x\nRusty submission: reports/abc\n' }, { body: 'no marker' }, { body: null }]);
-  assert.deepEqual([...ids], ['reports/abc']);
+  const ids = filedIds([
+    { body: 'x\nRusty submission: reports/abc\n' },
+    { body: 'edited on the web\r\nRusty submission: requests/def\r\n' },
+    { body: 'no marker' },
+    { body: null },
+  ]);
+  assert.deepEqual([...ids], ['reports/abc', 'requests/def']);
 });
 
 test('pickCandidates skips filed items, unknown apps and requests under the threshold', () => {
