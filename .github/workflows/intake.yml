@@ -1,0 +1,55 @@
+# Public submissions -> the factory's tracker. Every two hours (and on demand) it files one
+# tracker issue per new bug report or feature request, and per app request that has reached the
+# vote threshold, labelled for the factory's poll. See docs/factory.md.
+#
+# Schedule and workflow_dispatch only, so the factory's CI credential check leaves it out of
+# scope; it may use the intake App's key. It is skipped until the owner sets the repository
+# variable RUSTY_INTAKE_APP_ID (and the secret RUSTY_INTAKE_APP_KEY).
+name: intake
+
+on:
+  schedule:
+    - cron: "23 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print what would be filed, file nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intake
+  cancel-in-progress: false
+
+jobs:
+  file:
+    if: vars.RUSTY_INTAKE_APP_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - id: token
+        uses: actions/create-github-app-token@df432ceedc7162793a195dd1713ff69aefc7379e # v2.0.6
+        with:
+          app-id: ${{ vars.RUSTY_INTAKE_APP_ID }}
+          private-key: ${{ secrets.RUSTY_INTAKE_APP_KEY }}
+          owner: ${{ vars.RUSTY_TRACKER_OWNER || 'rmadrazo97' }}
+          repositories: ${{ vars.RUSTY_TRACKER_NAME || 'agentic-software-factory' }}
+      - run: node scripts/intake/bridge.mjs
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          TRACKER_REPO: ${{ vars.RUSTY_TRACKER_OWNER || 'rmadrazo97' }}/${{ vars.RUSTY_TRACKER_NAME || 'agentic-software-factory' }}
+          TRACKER_LABEL: ${{ vars.RUSTY_TRACKER_LABEL || 'factory' }}
+          FACTORY_APP: ${{ vars.RUSTY_FACTORY_APP || 'getrusty' }}
+          FIREBASE_PROJECT_ID: ${{ vars.RUSTY_FIREBASE_PROJECT || 'getrusty-app' }}
+          VOTE_THRESHOLD: ${{ vars.RUSTY_VOTE_THRESHOLD || '3' }}
+          MAX_ISSUES: ${{ vars.RUSTY_MAX_ISSUES || '10' }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
