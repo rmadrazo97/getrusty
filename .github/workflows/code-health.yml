@@ -1,0 +1,45 @@
+# code-health: the check the factory reads before anything merges by itself (guide 08 §2 step 3,
+# Rust variant). getrusty's root is the Node catalogue site; each Rust rewrite is its own crate in
+# rewrites/<slug>/ (as in scripts/ci-rust.sh), so every rewrite is checked with cargo fmt and
+# clippy. While no rewrite exists the job passes: the site has no linter (see AGENTS.md).
+name: code-health
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: code-health-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  code-health:
+    name: code-health          # the status name the factory reads
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Linux desktop libraries (the rewrites are GUI apps)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libx11-dev libxi-dev libxtst-dev libxdo-dev libgtk-3-dev \
+            libayatana-appindicator3-dev libwayland-dev libssl-dev pkg-config
+      - name: Install the toolchain (a rewrite's rust-toolchain.toml still picks its own)
+        run: rustup toolchain install 1.91.1 --profile minimal --component clippy,rustfmt && rustup default 1.91.1
+      - name: cargo fmt and clippy for each rewrite
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          manifests=(rewrites/*/Cargo.toml)
+          if [ ${#manifests[@]} -eq 0 ]; then echo "No Rust rewrite yet: nothing to check."; exit 0; fi
+          for m in "${manifests[@]}"; do
+            echo "::group::$m"
+            cargo fmt --all --check --manifest-path "$m"
+            cargo clippy --all-targets --locked --manifest-path "$m" -- -D warnings
+            echo "::endgroup::"
+          done
