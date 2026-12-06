@@ -65,13 +65,15 @@ jobs:
       - name: Install the app's dependencies
         run: |
           set -euo pipefail
+          shopt -s nullglob
+          manifests=(rewrites/*/Cargo.toml)
+          if [ ${#manifests[@]} -eq 0 ]; then echo "No Rust rewrite: Node only."; exit 0; fi
           sudo apt-get update -q
           sudo apt-get install -yq libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxkbcommon-dev libx11-dev libxi-dev libxtst-dev libxdo-dev libgtk-3-dev \
             libayatana-appindicator3-dev libwayland-dev libssl-dev pkg-config
           rustup toolchain install 1.91.1 --profile minimal --component llvm-tools-preview
           rustup default 1.91.1
-          rustup component add llvm-tools-preview
           cargo install cargo-llvm-cov --locked --version 0.6.15
       - name: Run the tests with coverage
         # getrusty: the Node site's tests (scripts/), then every Rust rewrite in rewrites/<slug>/,
