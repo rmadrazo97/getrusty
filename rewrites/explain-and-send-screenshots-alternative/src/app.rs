@@ -648,7 +648,7 @@ impl App {
                     painter.rect_stroke(
                         sel,
                         0.0,
-                        Stroke::new(1.5, Color32::WHITE),
+                        Stroke::new(1.5_f32, Color32::WHITE),
                         egui::StrokeKind::Outside,
                     );
                 } else {
@@ -760,7 +760,7 @@ impl App {
                         ui.painter().rect_stroke(
                             r,
                             3.0,
-                            Stroke::new(2.0, ui.visuals().strong_text_color()),
+                            Stroke::new(2.0_f32, ui.visuals().strong_text_color()),
                             egui::StrokeKind::Outside,
                         );
                     }
@@ -967,7 +967,7 @@ fn canvas(ui: &mut egui::Ui, ctx: &Context, editor: &mut Editor) {
         painter.rect_stroke(
             c,
             0.0,
-            Stroke::new(1.0, Color32::WHITE),
+            Stroke::new(1.0_f32, Color32::WHITE),
             egui::StrokeKind::Outside,
         );
     }
@@ -1033,7 +1033,7 @@ fn canvas(ui: &mut egui::Ui, ctx: &Context, editor: &mut Editor) {
                 painter.rect_stroke(
                     r,
                     0.0,
-                    Stroke::new(1.5, Color32::WHITE),
+                    Stroke::new(1.5_f32, Color32::WHITE),
                     egui::StrokeKind::Outside,
                 );
             }

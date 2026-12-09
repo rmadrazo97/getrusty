@@ -27,7 +27,7 @@ mkdir -p "$2"
 out="$(cd "$2" && pwd)"
 cd "$crate"
 cargo build --release --locked --target "$target"
-bin_dir="$crate/target/$target/release"
+bin_dir="${CARGO_TARGET_DIR:-$crate/target}/$target/release"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 
