@@ -74,7 +74,7 @@ jobs:
             libayatana-appindicator3-dev libwayland-dev libssl-dev pkg-config
           rustup toolchain install 1.100.1 --profile minimal --component llvm-tools-preview
           rustup default 1.100.1
-          cargo install cargo-llvm-cov --locked --version 0.6.15
+          cargo install cargo-llvm-cov --locked --version 0.9.4
       - name: Run the tests with coverage
         # getrusty: the Node site's tests (scripts/), then every Rust rewrite in rewrites/<slug>/,
         # merged into the one lcov file config.json names. lcov paths are made repo-relative.
