@@ -42,6 +42,8 @@ pub enum ErrorKind {
     SaveFailed(String),
     ClipboardFailed(String),
     SettingsWarning(String),
+    /// The tray icon could not be created.
+    TrayFailed(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +119,10 @@ pub fn message(platform: Platform, kind: &ErrorKind) -> Message {
             format!("The image was not copied to the clipboard: {e}"),
         ),
         (_, ErrorKind::SettingsWarning(w)) => Message::new("Settings", w.clone()),
+        (_, ErrorKind::TrayFailed(e)) => Message::new(
+            "Tray icon unavailable",
+            format!("The tray icon could not be created: {e}"),
+        ),
     }
 }
 
@@ -178,6 +184,21 @@ mod tests {
             },
         );
         assert!(m.body.contains("Ctrl+Shift+2") && m.body.contains("taken"));
+    }
+
+    #[test]
+    fn tray_failure_is_reported_as_such_on_every_platform() {
+        for platform in [
+            Platform::MacOs,
+            Platform::Windows,
+            Platform::LinuxX11,
+            Platform::LinuxWayland,
+        ] {
+            let m = message(platform, &ErrorKind::TrayFailed("no status bar".into()));
+            assert_eq!(m.title, "Tray icon unavailable");
+            assert!(m.body.contains("tray icon could not be created"));
+            assert!(m.body.contains("no status bar"));
+        }
     }
 
     #[test]

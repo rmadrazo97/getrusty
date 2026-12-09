@@ -395,22 +395,16 @@ impl App {
                 for cmd in layout_commands(&Layout::Panel) {
                     waker.ctx.send_viewport_cmd(cmd);
                 }
-                waker.send(
-                    AppEvent::Error(ErrorKind::CaptureFailed(format!(
-                        "the tray icon could not start: {e}"
-                    ))),
-                    true,
-                );
+                waker.send(AppEvent::Error(ErrorKind::TrayFailed(e)), true);
             });
         }
+        // macOS and Windows: a failure is reported like on Linux, through the event channel,
+        // so it is shown in the panel on the first update.
         #[cfg(not(target_os = "linux"))]
         let tray = match tray::build(hotkey_unavailable) {
             Ok(t) => Some(t),
             Err(e) => {
-                messages.push(Message {
-                    title: "Tray icon unavailable".into(),
-                    body: format!("The tray icon could not be created: {e}"),
-                });
+                waker.send(AppEvent::Error(ErrorKind::TrayFailed(e)), true);
                 None
             }
         };
