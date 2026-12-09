@@ -865,6 +865,7 @@ impl App {
         if let Some(e) = &form.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
+        ui.small(format!("{APP_NAME} {}", crate::version()));
         ui.horizontal(|ui| {
             save = ui.button("Save").clicked();
             cancel = ui.button("Cancel").clicked();
@@ -1213,5 +1214,110 @@ impl eframe::App for App {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn size_of(cmds: &[ViewportCommand]) -> Option<Vec2> {
+        cmds.iter().find_map(|c| match c {
+            ViewportCommand::InnerSize(s) => Some(*s),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn hidden_layout_only_hides_the_window() {
+        assert_eq!(
+            layout_commands(&Layout::Hidden),
+            vec![ViewportCommand::Visible(false)]
+        );
+    }
+
+    #[test]
+    fn overlay_covers_the_monitor_without_decorations() {
+        let cmds = layout_commands(&Layout::Overlay {
+            origin: Vec2::new(100.0, 0.0),
+            size: Vec2::new(1512.0, 982.0),
+        });
+        assert!(cmds.contains(&ViewportCommand::Decorations(false)));
+        assert!(cmds.contains(&ViewportCommand::OuterPosition(Pos2::new(100.0, 0.0))));
+        assert_eq!(size_of(&cmds), Some(Vec2::new(1512.0, 982.0)));
+        assert_eq!(cmds.last(), Some(&ViewportCommand::Focus));
+    }
+
+    #[test]
+    fn editor_fits_the_image_within_the_monitor() {
+        let monitor = Vec2::new(1000.0, 800.0);
+        let big = layout_commands(&Layout::Editor {
+            origin: Vec2::ZERO,
+            monitor,
+            image: Vec2::new(4000.0, 3000.0),
+        });
+        assert_eq!(size_of(&big), Some(monitor * 0.9));
+        let small = layout_commands(&Layout::Editor {
+            origin: Vec2::new(50.0, 0.0),
+            monitor,
+            image: Vec2::new(100.0, 100.0),
+        });
+        let size = size_of(&small).unwrap();
+        assert_eq!(size, Vec2::new(720.0, 420.0));
+        let centred = Pos2::new(50.0 + (1000.0 - 720.0) / 2.0, (800.0 - 420.0) / 2.0);
+        assert!(small.contains(&ViewportCommand::OuterPosition(centred)));
+        assert!(small.contains(&ViewportCommand::Title(APP_NAME.to_string())));
+    }
+
+    #[test]
+    fn panel_is_a_small_titled_window() {
+        let cmds = layout_commands(&Layout::Panel);
+        assert_eq!(size_of(&cmds), Some(Vec2::new(480.0, 300.0)));
+        assert!(cmds.contains(&ViewportCommand::Visible(true)));
+    }
+
+    #[test]
+    fn editor_keys_map_to_actions() {
+        assert_eq!(map_key(egui::Key::Enter), Key::Enter);
+        assert_eq!(map_key(egui::Key::C), Key::C);
+        assert_eq!(map_key(egui::Key::S), Key::S);
+        assert_eq!(map_key(egui::Key::A), Key::Other);
+        let m = mods(egui::Modifiers::COMMAND);
+        assert!(m.command && !m.shift && !m.alt);
+        assert!(mods(egui::Modifiers::NONE).with_command().command);
+        assert_eq!(
+            actions::map(
+                map_key(egui::Key::Enter),
+                mods(egui::Modifiers::NONE),
+                false
+            ),
+            EditorAction::CopyAndClose
+        );
+    }
+
+    #[test]
+    fn hotkey_errors_become_messages() {
+        let m = hotkey_message(
+            Platform::LinuxWayland,
+            "CmdOrCtrl+Shift+2",
+            HotkeyError::Unavailable,
+        );
+        assert_eq!(m.title, "Hotkey unavailable on Wayland");
+        let m = hotkey_message(
+            Platform::Windows,
+            "Ctrl+Shift+2",
+            HotkeyError::Failed("taken".into()),
+        );
+        assert!(m.body.contains("Ctrl+Shift+2") && m.body.contains("taken"));
+    }
+
+    #[test]
+    fn colours_and_rects_convert_to_egui() {
+        assert_eq!(to_color32([255, 0, 0, 255]), Color32::from_rgb(255, 0, 0));
+        let r = rectf(Rect::from_min_max(Pos2::new(1.0, 2.0), Pos2::new(3.0, 4.0)));
+        assert_eq!(
+            to_rect(r),
+            Rect::from_min_max(Pos2::new(1.0, 2.0), Pos2::new(3.0, 4.0))
+        );
     }
 }

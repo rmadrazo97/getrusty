@@ -10,22 +10,45 @@ pub const ID_SETTINGS: &str = "settings";
 pub const ID_QUIT: &str = "quit";
 const ID_HOTKEY_NOTE: &str = "hotkey-unavailable";
 
+/// One line of the tray menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Entry {
+    Item {
+        id: &'static str,
+        text: &'static str,
+        enabled: bool,
+    },
+    Separator,
+}
+
+/// The tray menu's lines. On Wayland, a disabled line says the hotkey is unavailable; capture
+/// from the menu still works.
+fn entries(hotkey_unavailable: bool) -> Vec<Entry> {
+    let item = |id, text, enabled| Entry::Item { id, text, enabled };
+    let mut out = vec![
+        item(ID_CAPTURE_REGION, "Capture region", true),
+        item(ID_CAPTURE_FULL, "Capture full screen", true),
+    ];
+    if hotkey_unavailable {
+        out.push(item(ID_HOTKEY_NOTE, "Hotkey unavailable on Wayland", false));
+    }
+    out.push(Entry::Separator);
+    out.push(item(ID_SETTINGS, "Settings...", true));
+    out.push(item(ID_QUIT, "Quit", true));
+    out
+}
+
 fn menu(hotkey_unavailable: bool) -> Result<Menu, String> {
     let menu = Menu::new();
-    let item = |id: &str, text: &str, enabled: bool| MenuItem::with_id(id, text, enabled, None);
-    let e = |r: Result<(), tray_icon::menu::Error>| r.map_err(|e| e.to_string());
-    e(menu.append(&item(ID_CAPTURE_REGION, "Capture region", true)))?;
-    e(menu.append(&item(ID_CAPTURE_FULL, "Capture full screen", true)))?;
-    if hotkey_unavailable {
-        e(menu.append(&item(
-            ID_HOTKEY_NOTE,
-            "Hotkey unavailable on Wayland",
-            false,
-        )))?;
+    for entry in entries(hotkey_unavailable) {
+        let r = match entry {
+            Entry::Item { id, text, enabled } => {
+                menu.append(&MenuItem::with_id(id, text, enabled, None))
+            }
+            Entry::Separator => menu.append(&PredefinedMenuItem::separator()),
+        };
+        r.map_err(|e| e.to_string())?;
     }
-    e(menu.append(&PredefinedMenuItem::separator()))?;
-    e(menu.append(&item(ID_SETTINGS, "Settings...", true)))?;
-    e(menu.append(&item(ID_QUIT, "Quit", true)))?;
     Ok(menu)
 }
 
@@ -56,4 +79,50 @@ pub fn spawn_linux(hotkey_unavailable: bool, on_error: impl FnOnce(String) + Sen
             Err(e) => on_error(e),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(entries: &[Entry]) -> Vec<&'static str> {
+        entries
+            .iter()
+            .map(|e| match e {
+                Entry::Item { id, .. } => *id,
+                Entry::Separator => "-",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn menu_offers_capture_settings_and_quit() {
+        let e = entries(false);
+        assert_eq!(
+            ids(&e),
+            [
+                ID_CAPTURE_REGION,
+                ID_CAPTURE_FULL,
+                "-",
+                ID_SETTINGS,
+                ID_QUIT
+            ]
+        );
+        assert!(
+            e.iter()
+                .all(|e| !matches!(e, Entry::Item { enabled: false, .. }))
+        );
+    }
+
+    #[test]
+    fn wayland_menu_notes_the_hotkey_and_keeps_capture() {
+        let e = entries(true);
+        assert_eq!(&ids(&e)[..2], [ID_CAPTURE_REGION, ID_CAPTURE_FULL]);
+        assert!(e.contains(&Entry::Item {
+            id: ID_HOTKEY_NOTE,
+            text: "Hotkey unavailable on Wayland",
+            enabled: false,
+        }));
+        assert!(matches!(e[0], Entry::Item { enabled: true, .. }));
+    }
 }

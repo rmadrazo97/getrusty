@@ -15,6 +15,11 @@ path = "src/lib.rs"
 name = "explain-and-send-screenshots-alternative"
 path = "src/main.rs"
 
+# Package-time icon helper; `test = true` so `cargo test` runs its unit test.
+[[example]]
+name = "iconset"
+test = true
+
 [dependencies]
 ab_glyph = "0.2"
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
