@@ -42,3 +42,56 @@ fn write_icon(args: &[String]) -> ExitCode {
     }
     ExitCode::SUCCESS
 }
+
+#[cfg(test)]
+mod tests {
+    use super::write_icon;
+    use std::process::ExitCode;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "maccy-alternative-main-test-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn write_icon_needs_a_path_and_a_size() {
+        assert_eq!(write_icon(&args(&[])), ExitCode::from(2));
+        assert_eq!(write_icon(&args(&["icon.png"])), ExitCode::from(2));
+    }
+
+    #[test]
+    fn write_icon_rejects_bad_sizes() {
+        for size in ["0", "4097", "big", "-1"] {
+            assert_eq!(write_icon(&args(&["icon.png", size])), ExitCode::from(2));
+        }
+    }
+
+    #[test]
+    fn write_icon_writes_a_png() {
+        let dir = temp_dir("png");
+        let path = dir.join("icon.png");
+        let code = write_icon(&args(&[path.to_str().unwrap(), "32"]));
+        assert_eq!(code, ExitCode::SUCCESS);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_icon_reports_a_write_failure() {
+        let dir = temp_dir("missing");
+        let path = dir.join("no-such-folder").join("icon.png");
+        let code = write_icon(&args(&[path.to_str().unwrap(), "16"]));
+        assert_eq!(code, ExitCode::FAILURE);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
