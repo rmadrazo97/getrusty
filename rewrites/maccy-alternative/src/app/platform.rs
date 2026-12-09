@@ -155,3 +155,26 @@ pub fn activate_app() {}
 /// Other platforms: hiding the window returns focus.
 #[cfg(not(target_os = "macos"))]
 pub fn hide_app() {}
+
+#[cfg(test)]
+mod tests {
+    use super::{activate_app, hide_app};
+
+    #[test]
+    fn activate_and_hide_are_safe_off_the_main_thread() {
+        // Test threads are not the main thread: on macOS both return early, elsewhere they are
+        // no-ops. Neither may panic.
+        let worker = std::thread::spawn(|| {
+            activate_app();
+            hide_app();
+        });
+        worker.join().unwrap();
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    #[test]
+    fn linux_reports_no_markers() {
+        let m = super::markers();
+        assert!(!m.transient && !m.concealed);
+    }
+}

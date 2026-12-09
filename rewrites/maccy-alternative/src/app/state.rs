@@ -132,3 +132,89 @@ pub fn quit(shared: &Shared) -> ! {
     super::tray::drop_tray();
     std::process::exit(0);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use maccy_alternative::Offer;
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "maccy-alternative-state-test-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn state_with(dir: &std::path::Path, items: usize) -> Shared {
+        let mut state = State::new(Store::new(dir));
+        for n in 0..items {
+            state
+                .history
+                .offer(Offer::text(format!("item {n}")), n as u64);
+        }
+        Arc::new(Mutex::new(state))
+    }
+
+    #[test]
+    fn hiding_settings_applies_a_pending_limit_and_saves() {
+        let dir = temp_dir("hide-commits");
+        let shared = state_with(&dir, 20);
+        let ctx = egui::Context::default();
+        show(&ctx, &shared, View::Settings);
+        {
+            let mut s = lock(&shared);
+            assert!(s.visible && s.opened);
+            assert_eq!(s.view, View::Settings);
+            // A drag down to 5 and back up keeps everything until the edit ends.
+            s.limit_edit.set(5);
+            s.limit_edit.set(10);
+            assert_eq!(s.history.len(), 20);
+        }
+        hide(&ctx, &shared);
+        let s = lock(&shared);
+        assert!(!s.visible);
+        assert!(!s.limit_edit.is_pending());
+        assert_eq!(s.settings.history_limit, 10);
+        assert_eq!(s.history.len(), 10);
+        // Both files were saved with the new limit.
+        let (settings, _) = s.store.load_settings();
+        assert_eq!(settings.history_limit, 10);
+        assert!(s.store.history_path().exists());
+        drop(s);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn hiding_without_a_pending_limit_saves_nothing() {
+        let dir = temp_dir("hide-unchanged");
+        let shared = state_with(&dir, 3);
+        let ctx = egui::Context::default();
+        hide(&ctx, &shared);
+        let s = lock(&shared);
+        assert!(!s.visible);
+        assert_eq!(s.history.len(), 3);
+        assert!(!s.store.settings_path().exists());
+        assert!(!s.store.history_path().exists());
+    }
+
+    #[test]
+    fn save_errors_are_reported_not_fatal() {
+        // The data folder's parent is a file, so no save can succeed.
+        let dir = temp_dir("save-error");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("not-a-folder");
+        std::fs::write(&file, b"x").unwrap();
+        let mut state = State::new(Store::new(file.join("data")));
+        state.history.offer(Offer::text("kept in memory"), 1);
+        state.save_all();
+        assert_eq!(state.history.len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn now_is_after_2020() {
+        assert!(now() > 1_577_836_800);
+    }
+}
