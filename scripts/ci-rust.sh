@@ -7,13 +7,9 @@ manifests=(rewrites/*/Cargo.toml)
 if [ ${#manifests[@]} -eq 0 ]; then echo "no rewrite yet"; exit 0; fi
 rustup toolchain install stable --profile minimal --component clippy
 for m in "${manifests[@]}"; do
-  dir="$(dirname "$m")"
   echo "::group::$m"
-  (
-    cd "$dir"
-    cargo build --locked
-    cargo test --locked
-    cargo clippy --locked --all-targets -- -D warnings
-  )
+  cargo build --locked --manifest-path "$m"
+  cargo test --locked --manifest-path "$m"
+  cargo clippy --locked --manifest-path "$m" --all-targets -- -D warnings
   echo "::endgroup::"
 done
