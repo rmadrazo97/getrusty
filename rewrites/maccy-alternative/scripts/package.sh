@@ -134,7 +134,7 @@ EOF
   <key>CFBundleVersion</key>
   <string>$VERSION</string>
   <key>LSMinimumSystemVersion</key>
-  <string>10.13</string>
+  <string>11.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>LSUIElement</key>

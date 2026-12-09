@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{self, ViewportCommand};
+use maccy_alternative::settings::LimitEdit;
 use maccy_alternative::store::Store;
 use maccy_alternative::{History, Settings, Watcher};
 
@@ -23,10 +24,14 @@ pub struct State {
     pub visible: bool,
     /// Set when the window was just opened; the UI resets search and selection.
     pub opened: bool,
+    /// History limit being edited in Settings, applied when the edit ends or Settings closes.
+    pub limit_edit: LimitEdit,
+    /// Why the global hotkey could not be registered, shown in the tray.
+    pub hotkey_error: Option<String>,
 }
 
 impl State {
-    pub fn new(store: Store) -> Self {
+    pub fn new(mut store: Store) -> Self {
         let (settings, _) = store.load_settings();
         let (history, _) = store.load_history(settings.history_limit);
         Self {
@@ -37,11 +42,13 @@ impl State {
             view: View::Popup,
             visible: false,
             opened: false,
+            limit_edit: LimitEdit::default(),
+            hotkey_error: None,
         }
     }
 
-    pub fn save_history(&self) {
-        if let Err(e) = self.store.save_history(&self.history) {
+    pub fn save_history(&mut self) {
+        if let Err(e) = self.store.save_history(&mut self.history) {
             eprintln!("maccy-alternative: cannot save history: {e}");
         }
     }
@@ -52,9 +59,19 @@ impl State {
         }
     }
 
-    pub fn save_all(&self) {
+    pub fn save_all(&mut self) {
         self.save_history();
         self.save_settings();
+    }
+
+    /// Apply a pending history limit from Settings, and save if it changed.
+    pub fn commit_limit(&mut self) {
+        if self
+            .limit_edit
+            .commit(&mut self.settings, &mut self.history)
+        {
+            self.save_all();
+        }
     }
 }
 
@@ -78,6 +95,8 @@ pub fn now() -> u64 {
 pub fn show(ctx: &egui::Context, shared: &Shared, view: View) {
     {
         let mut state = lock(shared);
+        // Switching away from (or reopening) Settings applies a limit still being edited.
+        state.commit_limit();
         state.view = view;
         state.visible = true;
         state.opened = true;
@@ -85,19 +104,31 @@ pub fn show(ctx: &egui::Context, shared: &Shared, view: View) {
     ctx.send_viewport_cmd(ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd(ViewportCommand::Focus);
+    // macOS: activate the app now when on the main thread (tray and hotkey handlers are);
+    // `update` activates it again on the main thread when it handles the opening.
+    super::platform::activate_app();
     ctx.request_repaint();
 }
 
 /// Hide the window.
 pub fn hide(ctx: &egui::Context, shared: &Shared) {
-    lock(shared).visible = false;
+    {
+        let mut state = lock(shared);
+        state.visible = false;
+        // Closing Settings applies a limit still being edited.
+        state.commit_limit();
+    }
     ctx.send_viewport_cmd(ViewportCommand::Visible(false));
     ctx.request_repaint();
 }
 
 /// Save everything and exit the process.
 pub fn quit(shared: &Shared) -> ! {
-    lock(shared).save_all();
+    {
+        let mut state = lock(shared);
+        state.commit_limit();
+        state.save_all();
+    }
     super::tray::drop_tray();
     std::process::exit(0);
 }

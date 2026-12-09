@@ -4,6 +4,8 @@
 //! unpinned items, most recently copied first. `History` keeps its items in that order at all
 //! times, so `items()` is ready to show.
 
+use std::cmp::Reverse;
+
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{Settings, DEFAULT_HISTORY_LIMIT};
@@ -121,7 +123,7 @@ impl History {
         }
         pinned.sort_by_key(|i| i.pinned_at);
         // Stable sort keeps the saved order for equal timestamps.
-        unpinned.sort_by(|a, b| b.last_copied.cmp(&a.last_copied));
+        unpinned.sort_by_key(|i| Reverse(i.last_copied));
         let next_id = pinned
             .iter()
             .chain(unpinned.iter())
@@ -140,6 +142,30 @@ impl History {
         };
         history.trim();
         history
+    }
+
+    /// Merge items loaded late (after a failed first load) into this history. Saved items keep
+    /// their ids and pins; items captured since start are renumbered after them. Text in both
+    /// keeps the saved item, with the later `last_copied`. Paused state and the limit stay.
+    pub fn merge_saved(&mut self, saved: Vec<Item>) {
+        let id_base = saved.iter().map(|i| i.id).max().unwrap_or(0);
+        let pin_base = saved.iter().filter_map(|i| i.pinned_at).max().unwrap_or(0);
+        let mut merged = saved;
+        for mut item in std::mem::take(&mut self.items) {
+            if let Some(old) = merged.iter_mut().find(|o| o.text == item.text) {
+                old.last_copied = old.last_copied.max(item.last_copied);
+                if old.pinned_at.is_none() {
+                    old.pinned_at = item.pinned_at.map(|p| p + pin_base);
+                }
+                continue;
+            }
+            item.id += id_base;
+            item.pinned_at = item.pinned_at.map(|p| p + pin_base);
+            merged.push(item);
+        }
+        let paused = self.paused;
+        *self = Self::from_items(merged, self.limit);
+        self.paused = paused;
     }
 
     /// All items in display order.
@@ -647,6 +673,29 @@ mod tests {
         let old = h.items().iter().find(|i| i.text == "old").unwrap().id;
         h.pin(old);
         assert_eq!(h.get(old).unwrap().pinned_at, Some(8));
+    }
+
+    #[test]
+    fn merge_saved_keeps_saved_and_new_items() {
+        let mut saved = History::new(10);
+        add(&mut saved, "old", 1);
+        let p = add(&mut saved, "pinned", 2);
+        add(&mut saved, "both", 3);
+        saved.pin(p);
+
+        let mut h = History::new(10);
+        add(&mut h, "both", 8);
+        add(&mut h, "fresh", 9);
+        h.set_paused(true);
+        h.merge_saved(saved.items().to_vec());
+
+        assert_eq!(texts(&h), ["pinned", "fresh", "both", "old"]);
+        assert_eq!(h.items()[2].last_copied, 8);
+        assert!(h.is_paused());
+        let mut ids: Vec<_> = h.items().iter().map(|i| i.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), 4, "ids stay unique");
     }
 
     #[test]

@@ -1,4 +1,5 @@
-//! Platform code: clipboard markers for transient or concealed data, and the paste keystroke.
+//! Platform code: clipboard markers for transient or concealed data, the paste keystroke, and
+//! (macOS) activating and hiding the app.
 
 /// Markers the clipboard's current content carries.
 #[derive(Debug, Clone, Copy, Default)]
@@ -107,3 +108,50 @@ pub fn send_paste() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     clicked
 }
+
+/// macOS: make the app the active one, so the popup comes to the front with keyboard focus.
+/// AppKit must be called on the main thread; elsewhere this does nothing (callers on other
+/// threads rely on `update`, which runs on the main thread, to call it again).
+#[cfg(target_os = "macos")]
+pub fn activate_app() {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send, MainThreadMarker};
+
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    // SAFETY: on the main thread; `sharedApplication` returns the app object and
+    // `activateIgnoringOtherApps:` takes a BOOL (called by name: it exists on every macOS
+    // version the bundle supports, while `activate` needs macOS 14).
+    unsafe {
+        let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+        let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
+    }
+}
+
+/// macOS: hide the app, so focus goes back to the app that was active before the popup.
+/// Does nothing off the main thread.
+#[cfg(target_os = "macos")]
+pub fn hide_app() {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send, MainThreadMarker};
+
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    // SAFETY: on the main thread; `hide:` takes an optional sender object.
+    unsafe {
+        let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+        let _: () = msg_send![&*app, hide: None::<&AnyObject>];
+    }
+}
+
+/// Other platforms: the window manager handles activation.
+#[cfg(not(target_os = "macos"))]
+pub fn activate_app() {}
+
+/// Other platforms: hiding the window returns focus.
+#[cfg(not(target_os = "macos"))]
+pub fn hide_app() {}

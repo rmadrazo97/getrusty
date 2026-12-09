@@ -4,6 +4,9 @@
 //! callback. On Linux it lives in its own thread running the GTK main loop. Either way the menu
 //! event handler runs on the thread that created the tray, so the tray and the pause item are
 //! kept in thread-locals there and updated from the handler.
+//!
+//! If the global hotkey could not be registered, the menu shows a disabled line saying so and
+//! the tooltip says so too, since stderr is not visible for an app started from a launcher.
 
 use std::cell::RefCell;
 
@@ -17,17 +20,25 @@ const NAME: &str = "Maccy alternative";
 
 thread_local! {
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
+    static HOTKEY_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
     static PAUSE_ITEM: RefCell<Option<MenuItem>> = const { RefCell::new(None) };
 }
 
 /// Create the tray on this thread and install the menu handler.
 pub fn create(ctx: egui::Context, shared: Shared) -> Result<(), String> {
+    let hotkey_error = lock(&shared).hotkey_error.clone();
     let open = MenuItem::new("Open", true, None);
     let pause = MenuItem::new("Pause capturing", true, None);
     let clear = MenuItem::new("Clear", true, None);
     let settings = MenuItem::new("Settings", true, None);
     let quit = MenuItem::new("Quit", true, None);
     let menu = Menu::new();
+    if let Some(error) = &hotkey_error {
+        // A disabled line at the top: shown, not clickable.
+        let notice = MenuItem::new(hotkey_menu_text(error), false, None);
+        menu.append_items(&[&notice, &PredefinedMenuItem::separator()])
+            .map_err(|e| e.to_string())?;
+    }
     menu.append_items(&[
         &open,
         &pause,
@@ -44,7 +55,7 @@ pub fn create(ctx: egui::Context, shared: Shared) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip(NAME)
+        .with_tooltip(tooltip(false, hotkey_error.as_deref()))
         .with_icon(icon)
         .build()
         .map_err(|e| e.to_string())?;
@@ -57,6 +68,7 @@ pub fn create(ctx: egui::Context, shared: Shared) -> Result<(), String> {
         quit.id().clone(),
     );
     TRAY.with(|t| *t.borrow_mut() = Some(tray));
+    HOTKEY_ERROR.with(|h| *h.borrow_mut() = hotkey_error);
     PAUSE_ITEM.with(|p| *p.borrow_mut() = Some(pause));
 
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
@@ -100,14 +112,27 @@ fn set_paused_look(paused: bool) {
     });
     TRAY.with(|t| {
         if let Some(tray) = t.borrow().as_ref() {
-            let tip = if paused {
-                format!("{NAME} (paused)")
-            } else {
-                NAME.to_owned()
-            };
+            let tip = HOTKEY_ERROR.with(|h| tooltip(paused, h.borrow().as_deref()));
             let _ = tray.set_tooltip(Some(tip));
         }
     });
+}
+
+/// The tray tooltip: the app name, "(paused)" while paused, and a hotkey failure if any.
+fn tooltip(paused: bool, hotkey_error: Option<&str>) -> String {
+    let mut tip = NAME.to_owned();
+    if paused {
+        tip.push_str(" (paused)");
+    }
+    if hotkey_error.is_some() {
+        tip.push_str(" - hotkey unavailable, use Open");
+    }
+    tip
+}
+
+/// The menu line shown when the hotkey could not be registered.
+fn hotkey_menu_text(error: &str) -> String {
+    format!("Hotkey unavailable: {error}")
 }
 
 /// Remove the tray icon of this thread, if any (before exiting).
@@ -141,5 +166,28 @@ pub fn spawn(ctx: egui::Context, shared: Shared) {
 pub fn spawn(ctx: egui::Context, shared: Shared) {
     if let Err(e) = create(ctx, shared) {
         eprintln!("maccy-alternative: cannot create the tray icon: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{hotkey_menu_text, tooltip};
+
+    #[test]
+    fn tooltip_shows_pause_and_hotkey_failure() {
+        assert_eq!(tooltip(false, None), "Maccy alternative");
+        assert_eq!(tooltip(true, None), "Maccy alternative (paused)");
+        let tip = tooltip(true, Some("cannot register the hotkey: taken"));
+        assert!(tip.starts_with("Maccy alternative (paused)"));
+        assert!(tip.contains("hotkey unavailable"));
+    }
+
+    #[test]
+    fn menu_names_the_hotkey_failure() {
+        let text = hotkey_menu_text("cannot register the hotkey: taken");
+        assert_eq!(
+            text,
+            "Hotkey unavailable: cannot register the hotkey: taken"
+        );
     }
 }

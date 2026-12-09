@@ -22,6 +22,8 @@ const POPUP_SIZE: [f32; 2] = [420.0, 480.0];
 /// Characters shown per row before the text is cut.
 const ROW_CHARS: usize = 80;
 const POLL: Duration = Duration::from_millis(500);
+/// How often the hidden window wakes on Windows.
+const HIDDEN_TICK: Duration = Duration::from_millis(250);
 
 /// Start the app. Returns when the event loop ends.
 pub fn run() -> ExitCode {
@@ -82,8 +84,16 @@ struct App {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, shared: Shared) -> Self {
         let ctx = cc.egui_ctx.clone();
+        // The hotkey first, so the tray can show a registration failure.
+        let hotkeys = match register_hotkey(ctx.clone(), shared.clone()) {
+            Ok(manager) => Some(manager),
+            Err(e) => {
+                eprintln!("maccy-alternative: {e}");
+                lock(&shared).hotkey_error = Some(e);
+                None
+            }
+        };
         tray::spawn(ctx.clone(), shared.clone());
-        let hotkeys = register_hotkey(ctx.clone(), shared.clone());
         spawn_watcher(ctx, shared.clone());
         let clipboard = match arboard::Clipboard::new() {
             Ok(c) => Some(c),
@@ -124,6 +134,9 @@ impl App {
             eprintln!("maccy-alternative: cannot copy: {e}");
         }
         hide(ctx, &self.shared);
+        // macOS: hide the app before any auto-paste, so focus goes back to the app the user
+        // came from and the paste lands there.
+        platform::hide_app();
         if auto_paste && copied.is_ok() {
             std::thread::spawn(|| {
                 std::thread::sleep(Duration::from_millis(100));
@@ -276,17 +289,18 @@ impl App {
 
             ui.horizontal(|ui| {
                 ui.label("History limit:");
-                let mut limit = s.settings.history_limit;
-                let changed = ui
-                    .add(
-                        egui::DragValue::new(&mut limit)
-                            .range(MIN_HISTORY_LIMIT..=MAX_HISTORY_LIMIT),
-                    )
-                    .changed();
-                if changed && limit != s.settings.history_limit {
-                    s.settings.history_limit = limit;
-                    s.history.set_limit(limit);
-                    s.save_all();
+                // Held while dragging or typing; applied when the drag ends or the field
+                // loses focus (and when Settings closes), so a drag down and back up does not
+                // trim the history on the way.
+                let mut limit = s.limit_edit.value(&s.settings);
+                let field = ui.add(
+                    egui::DragValue::new(&mut limit).range(MIN_HISTORY_LIMIT..=MAX_HISTORY_LIMIT),
+                );
+                if field.changed() {
+                    s.limit_edit.set(limit);
+                }
+                if field.drag_stopped() || field.lost_focus() {
+                    s.commit_limit();
                 }
             });
             ui.weak("Pinned items do not count toward the limit.");
@@ -353,9 +367,16 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(cmd);
             }
             ctx.send_viewport_cmd(ViewportCommand::Focus);
+            // macOS: bring the app to the front (update runs on the main thread).
+            platform::activate_app();
         }
         if !visible {
             egui::CentralPanel::default().show(ctx, |_| {});
+            // Windows: keep the event loop ticking while hidden, so a hotkey that arrives
+            // then is handled and the popup reliably reappears.
+            if cfg!(windows) {
+                ctx.request_repaint_after(HIDDEN_TICK);
+            }
             return;
         }
 
@@ -399,33 +420,36 @@ fn row_label(text: &str) -> String {
     }
 }
 
-/// Register Cmd+Shift+C (macOS) or Ctrl+Shift+C (elsewhere). Failure is logged; the app keeps
-/// running and Open in the tray still works.
-fn register_hotkey(ctx: egui::Context, shared: Shared) -> Option<GlobalHotKeyManager> {
+/// Register Cmd+Shift+C (macOS) or Ctrl+Shift+C (elsewhere). On failure the app keeps running,
+/// the error is shown in the tray, and Open in the tray still works.
+fn register_hotkey(ctx: egui::Context, shared: Shared) -> Result<GlobalHotKeyManager, String> {
     let modifier = if cfg!(target_os = "macos") {
         HotKeyModifiers::SUPER
     } else {
         HotKeyModifiers::CONTROL
     };
     let hotkey = HotKey::new(Some(modifier | HotKeyModifiers::SHIFT), Code::KeyC);
-    let manager = match GlobalHotKeyManager::new() {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("maccy-alternative: global hotkeys unavailable: {e}");
-            return None;
-        }
-    };
-    if let Err(e) = manager.register(hotkey) {
-        eprintln!("maccy-alternative: cannot register the hotkey: {e}");
-        return None;
-    }
+    let manager =
+        GlobalHotKeyManager::new().map_err(|e| format!("global hotkeys unavailable: {e}"))?;
+    manager
+        .register(hotkey)
+        .map_err(|e| format!("cannot register the hotkey: {e}"))?;
     let id = hotkey.id();
     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
-        if event.id == id && event.state == HotKeyState::Pressed {
-            state::show(&ctx, &shared, View::Popup);
-        }
+        on_hotkey(&ctx, &shared, id, event);
     }));
-    Some(manager)
+    Ok(manager)
+}
+
+/// Handle a hotkey event. It runs whether or not the window is shown: while the popup is
+/// hidden, eframe may not run `update` (on Windows a hidden window gets no paint events), so
+/// this shows the window itself and requests a repaint to wake the event loop.
+fn on_hotkey(ctx: &egui::Context, shared: &Shared, id: u32, event: GlobalHotKeyEvent) {
+    if event.id != id || event.state != HotKeyState::Pressed {
+        return;
+    }
+    state::show(ctx, shared, View::Popup);
+    ctx.request_repaint();
 }
 
 /// Poll the clipboard about every 500 ms and offer new text to the history.
@@ -470,7 +494,60 @@ fn spawn_watcher(ctx: egui::Context, shared: Shared) {
 
 #[cfg(test)]
 mod tests {
-    use super::row_label;
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn hidden_state() -> Shared {
+        // Nothing is written: the folder is only read, and it does not exist.
+        let dir = std::env::temp_dir().join(format!(
+            "maccy-alternative-app-test-{}-never-created",
+            std::process::id()
+        ));
+        Arc::new(Mutex::new(State::new(Store::new(dir))))
+    }
+
+    #[test]
+    fn hotkey_while_hidden_shows_popup_and_requests_repaint() {
+        let ctx = egui::Context::default();
+        let repaints = Arc::new(AtomicUsize::new(0));
+        let counter = repaints.clone();
+        ctx.set_request_repaint_callback(move |_| {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        let shared = hidden_state();
+        lock(&shared).view = View::Settings;
+        assert!(!lock(&shared).visible);
+
+        let press = GlobalHotKeyEvent {
+            id: 7,
+            state: HotKeyState::Pressed,
+        };
+        on_hotkey(&ctx, &shared, 7, press);
+        assert!(
+            repaints.load(Ordering::SeqCst) > 0,
+            "the hidden window is woken"
+        );
+        let s = lock(&shared);
+        assert!(s.visible && s.opened);
+        assert_eq!(s.view, View::Popup);
+    }
+
+    #[test]
+    fn other_hotkeys_and_releases_are_ignored() {
+        let ctx = egui::Context::default();
+        let shared = hidden_state();
+        let release = GlobalHotKeyEvent {
+            id: 7,
+            state: HotKeyState::Released,
+        };
+        on_hotkey(&ctx, &shared, 7, release);
+        let other = GlobalHotKeyEvent {
+            id: 8,
+            state: HotKeyState::Pressed,
+        };
+        on_hotkey(&ctx, &shared, 7, other);
+        assert!(!lock(&shared).visible);
+    }
 
     #[test]
     fn row_label_is_one_short_line() {
