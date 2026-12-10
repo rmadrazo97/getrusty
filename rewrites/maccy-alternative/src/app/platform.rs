@@ -87,17 +87,33 @@ pub fn markers() -> Markers {
     Markers::default()
 }
 
+/// macOS virtual key code of the V key (`kVK_ANSI_V`). Sent as is, so no keyboard layout is
+/// read: reading it off the main thread can crash the app on macOS 14 and later.
+pub const MAC_KEY_CODE_V: u32 = 9;
+
+/// The V key held with Ctrl to paste on Windows and Linux: unchanged from before.
+#[cfg(windows)]
+const CTRL_V_KEY: enigo::Key = enigo::Key::V;
+#[cfg(not(windows))]
+const CTRL_V_KEY: enigo::Key = enigo::Key::Unicode('v');
+
+/// The modifier and key of the paste keystroke: Cmd plus virtual key code 9 (V) on macOS,
+/// Ctrl+V elsewhere.
+fn paste_keys(macos: bool) -> (enigo::Key, enigo::Key) {
+    use enigo::Key;
+
+    if macos {
+        (Key::Meta, Key::Other(MAC_KEY_CODE_V))
+    } else {
+        (Key::Control, CTRL_V_KEY)
+    }
+}
+
 /// Send the paste keystroke (Cmd+V on macOS, Ctrl+V elsewhere) to the focused app.
 pub fn send_paste() -> Result<(), String> {
-    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+    use enigo::{Direction, Enigo, Keyboard, Settings};
 
-    #[cfg(target_os = "macos")]
-    let (modifier, v) = (Key::Meta, Key::Unicode('v'));
-    #[cfg(windows)]
-    let (modifier, v) = (Key::Control, Key::V);
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let (modifier, v) = (Key::Control, Key::Unicode('v'));
-
+    let (modifier, v) = paste_keys(cfg!(target_os = "macos"));
     let mut enigo = Enigo::new(&Settings::default()).map_err(|e| e.to_string())?;
     enigo
         .key(modifier, Direction::Press)
@@ -160,17 +176,11 @@ pub fn remember_window(handle: raw_window_handle::RawWindowHandle) {
     }
 }
 
-/// Windows: true once the popup's window handle is known.
-#[cfg(windows)]
-pub fn has_window() -> bool {
-    WINDOW.load(std::sync::atomic::Ordering::SeqCst) != 0
-}
-
 /// Windows: show the popup and bring it to the front through the Windows API. A hidden window
 /// gets no paint events, so viewport commands queued for it may never run. Returns false when
 /// the handle is not known yet.
 #[cfg(windows)]
-pub fn show_window() -> bool {
+fn show_window() -> bool {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
@@ -196,6 +206,28 @@ pub fn show_window() -> bool {
     true
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: how often this thread asked for a native reveal.
+    static REVEALS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Tests: how often this thread asked for a native reveal.
+#[cfg(test)]
+pub fn reveals() -> usize {
+    REVEALS.with(|r| r.get())
+}
+
+/// Show the popup's window natively: on Windows through the Windows API (a hidden window draws
+/// no frame, so queued viewport commands alone never run); elsewhere eframe's viewport commands
+/// suffice and this does nothing.
+pub fn reveal_window() {
+    #[cfg(test)]
+    REVEALS.with(|r| r.set(r.get() + 1));
+    #[cfg(windows)]
+    show_window();
+}
+
 /// Other platforms: the window manager handles activation.
 #[cfg(not(target_os = "macos"))]
 pub fn activate_app() {}
@@ -206,7 +238,20 @@ pub fn hide_app() {}
 
 #[cfg(test)]
 mod tests {
-    use super::{activate_app, hide_app};
+    use super::{activate_app, hide_app, paste_keys, CTRL_V_KEY, MAC_KEY_CODE_V};
+    use enigo::Key;
+
+    #[test]
+    fn paste_sends_cmd_and_key_code_nine_on_macos() {
+        assert_eq!(MAC_KEY_CODE_V, 9);
+        assert_eq!(paste_keys(true), (Key::Meta, Key::Other(9)));
+        // Other platforms keep their keystroke: Ctrl+V.
+        assert_eq!(paste_keys(false), (Key::Control, CTRL_V_KEY));
+        #[cfg(not(windows))]
+        assert_eq!(CTRL_V_KEY, Key::Unicode('v'));
+        #[cfg(windows)]
+        assert_eq!(CTRL_V_KEY, Key::V);
+    }
 
     #[test]
     fn activate_and_hide_are_safe_off_the_main_thread() {
