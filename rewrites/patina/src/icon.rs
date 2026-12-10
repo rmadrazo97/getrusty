@@ -2,7 +2,7 @@
 //! rounded square holding a light clipboard with a dark clip and three lines of "text".
 //!
 //! No image file is committed; the tray uses these pixels directly and packaging writes PNGs
-//! with `maccy-alternative --write-icon <path.png> <size>`.
+//! with `patina --write-icon <path.png> <size>`.
 
 /// Rusty's palette (see `public/css/styles.css`).
 const ACCENT: [u8; 3] = [0xb7, 0x41, 0x0e];

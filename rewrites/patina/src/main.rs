@@ -1,7 +1,7 @@
 // No console window for release builds on Windows.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-//! Maccy alternative: a small clipboard manager for macOS, Windows and Linux.
+//! Patina: a small clipboard manager for macOS, Windows and Linux.
 
 mod app;
 
@@ -21,7 +21,7 @@ fn command(args: &[String]) -> Option<ExitCode> {
         // Used by scripts/package.sh.
         Some("--write-icon") => Some(write_icon(&args[1..])),
         Some("--version") => {
-            println!("{}", maccy_alternative::name_and_version());
+            println!("{}", patina::name_and_version());
             Some(ExitCode::SUCCESS)
         }
         _ => None,
@@ -31,25 +31,25 @@ fn command(args: &[String]) -> Option<ExitCode> {
 /// `--write-icon <path.png> <size>`: write Rusty's icon as a PNG and exit.
 fn write_icon(args: &[String]) -> ExitCode {
     let (Some(path), Some(size)) = (args.first(), args.get(1)) else {
-        eprintln!("usage: maccy-alternative --write-icon <path.png> <size>");
+        eprintln!("usage: patina --write-icon <path.png> <size>");
         return ExitCode::from(2);
     };
     let size: u32 = match size.parse() {
         Ok(n) if (1..=4096).contains(&n) => n,
         _ => {
-            eprintln!("maccy-alternative: icon size must be a number from 1 to 4096");
+            eprintln!("patina: icon size must be a number from 1 to 4096");
             return ExitCode::from(2);
         }
     };
-    let bytes = match maccy_alternative::icon::png(size) {
+    let bytes = match patina::icon::png(size) {
         Ok(bytes) => bytes,
         Err(e) => {
-            eprintln!("maccy-alternative: cannot encode icon: {e}");
+            eprintln!("patina: cannot encode icon: {e}");
             return ExitCode::FAILURE;
         }
     };
     if let Err(e) = std::fs::write(path, bytes) {
-        eprintln!("maccy-alternative: cannot write {path}: {e}");
+        eprintln!("patina: cannot write {path}: {e}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
@@ -65,10 +65,8 @@ mod tests {
     }
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "maccy-alternative-main-test-{}-{name}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("patina-main-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

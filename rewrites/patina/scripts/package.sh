@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Package Maccy alternative for one target (contract: rewrites/README.md).
+# Package Patina for one target (contract: rewrites/README.md).
 #
-#   VERSION=0.1.0 bash scripts/package.sh <rust-target> <out-dir>
+#   VERSION=0.2.0 bash scripts/package.sh <rust-target> <out-dir>
 #
 # Builds `cargo build --release --locked --target <rust-target>` and writes into <out-dir>:
-#   x86_64-unknown-linux-gnu  maccy-alternative-<version>-linux-x86_64.tar.gz
-#   aarch64-apple-darwin      maccy-alternative-<version>-macos-arm64.zip    (zipped .app)
-#   x86_64-apple-darwin       maccy-alternative-<version>-macos-x86_64.zip   (zipped .app)
-#   x86_64-pc-windows-msvc    maccy-alternative-<version>-windows-x86_64.zip (.exe)
+#   x86_64-unknown-linux-gnu  patina-<version>-linux-x86_64.tar.gz
+#   aarch64-apple-darwin      patina-<version>-macos-arm64.zip    (zipped .app)
+#   x86_64-apple-darwin       patina-<version>-macos-x86_64.zip   (zipped .app)
+#   x86_64-pc-windows-msvc    patina-<version>-windows-x86_64.zip (.exe)
 #
 # Uses bash, coreutils and tar; on macOS codesign, ditto and iconutil; on Windows 7z or
 # PowerShell. No network access beyond crates.io, no secrets. Files are staged under
 # target/package/ only.
 set -euo pipefail
 
-SLUG=maccy-alternative
-APP_NAME="Maccy alternative"
-BUNDLE_ID=app.getrusty.maccy-alternative
+SLUG=patina
+APP_NAME="Patina"
+BUNDLE_ID=app.getrusty.patina
 
 die() {
   echo "package.sh: $*" >&2
@@ -28,7 +28,7 @@ TARGET="$1"
 OUT_ARG="$2"
 [ -n "$TARGET" ] || die "the rust target is empty"
 [ -n "$OUT_ARG" ] || die "the out dir is empty"
-[ -n "${VERSION:-}" ] || die "VERSION is not set (for example VERSION=0.1.0)"
+[ -n "${VERSION:-}" ] || die "VERSION is not set (for example VERSION=0.2.0)"
 [[ "$VERSION" =~ ^[0-9A-Za-z.+-]+$ ]] || die "VERSION has unexpected characters: $VERSION"
 
 case "$TARGET" in

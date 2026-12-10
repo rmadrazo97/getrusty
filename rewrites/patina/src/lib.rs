@@ -1,9 +1,10 @@
-//! Core of the Maccy alternative clipboard manager: history, capture rules, search, storage,
+//! Core of the Patina clipboard manager: history, capture rules, search, storage,
 //! settings and Rusty's icon. Nothing here needs a display or the system clipboard, so it is
 //! fully covered by unit tests.
 
 pub mod history;
 pub mod icon;
+pub mod migrate;
 pub mod search;
 pub mod settings;
 pub mod store;
@@ -15,16 +16,16 @@ pub use settings::Settings;
 use std::path::PathBuf;
 
 /// The app's name, as shown in the window title, the tray and `--version`.
-pub const APP_NAME: &str = "Maccy alternative";
+pub const APP_NAME: &str = "Patina";
 /// The app's version, from Cargo.toml.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The app identifier: the window's app id and the last part of its data folder.
-pub const APP_ID: &str = "maccy-alternative";
+pub const APP_ID: &str = "patina";
 /// Qualifier and organisation that, with [`APP_ID`], name the per-user data folders.
 pub const QUALIFIER: &str = "app";
 pub const ORGANIZATION: &str = "getrusty";
 
-/// "Maccy alternative 0.1.0": the name and version shown by `--version` and in the tray.
+/// "Patina 0.2.0": the name and version shown by `--version` and in the tray.
 pub fn name_and_version() -> String {
     format!("{APP_NAME} {VERSION}")
 }
@@ -47,7 +48,7 @@ mod tests {
     fn name_and_version_names_the_app_and_its_version() {
         assert_eq!(
             name_and_version(),
-            format!("Maccy alternative {}", env!("CARGO_PKG_VERSION"))
+            format!("Patina {}", env!("CARGO_PKG_VERSION"))
         );
     }
 

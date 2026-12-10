@@ -11,9 +11,9 @@ use std::time::Duration;
 use eframe::egui::{self, Key, Modifiers, ViewportCommand};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers as HotKeyModifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use maccy_alternative::settings::{MAX_HISTORY_LIMIT, MIN_HISTORY_LIMIT};
-use maccy_alternative::store::Store;
-use maccy_alternative::{search, OfferResult, APP_ID, APP_NAME};
+use patina::settings::{MAX_HISTORY_LIMIT, MIN_HISTORY_LIMIT};
+use patina::store::Store;
+use patina::{search, OfferResult, APP_ID, APP_NAME};
 
 use state::{hide, lock, now, Shared, State, View};
 
@@ -24,16 +24,19 @@ const POLL: Duration = Duration::from_millis(500);
 
 /// Start the app. Returns when the event loop ends.
 pub fn run() -> ExitCode {
-    let Some(data_dir) = maccy_alternative::data_dir() else {
-        eprintln!("maccy-alternative: cannot find a data folder for this user");
+    let Some(data_dir) = patina::data_dir() else {
+        eprintln!("patina: cannot find a data folder for this user");
         return ExitCode::FAILURE;
     };
+    if let Err(e) = patina::migrate::migrate_from_old_folder(&data_dir) {
+        eprintln!("patina: cannot copy data from the earlier data folder: {e}");
+    }
     let store = Store::new(data_dir);
     let shared: Shared = Arc::new(Mutex::new(State::new(store)));
 
     let icon_size = 64;
     let icon = egui::IconData {
-        rgba: maccy_alternative::icon::rgba(icon_size),
+        rgba: patina::icon::rgba(icon_size),
         width: icon_size,
         height: icon_size,
     };
@@ -59,7 +62,7 @@ pub fn run() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("maccy-alternative: {e}");
+            eprintln!("patina: {e}");
             ExitCode::FAILURE
         }
     }
@@ -87,14 +90,14 @@ impl App {
             use raw_window_handle::HasWindowHandle;
             match cc.window_handle() {
                 Ok(handle) => platform::remember_window(handle.as_raw()),
-                Err(e) => eprintln!("maccy-alternative: no window handle: {e}"),
+                Err(e) => eprintln!("patina: no window handle: {e}"),
             }
         }
         // The hotkey first, so the tray can show a registration failure.
         let hotkeys = match register_hotkey(ctx.clone(), shared.clone()) {
             Ok(manager) => Some(manager),
             Err(e) => {
-                eprintln!("maccy-alternative: {e}");
+                eprintln!("patina: {e}");
                 lock(&shared).hotkey_error = Some(e);
                 None
             }
@@ -104,7 +107,7 @@ impl App {
         let clipboard = match arboard::Clipboard::new() {
             Ok(c) => Some(c),
             Err(e) => {
-                eprintln!("maccy-alternative: cannot open the clipboard: {e}");
+                eprintln!("patina: cannot open the clipboard: {e}");
                 None
             }
         };
@@ -137,7 +140,7 @@ impl App {
             None => Err("clipboard not available".to_owned()),
         };
         if let Err(e) = &copied {
-            eprintln!("maccy-alternative: cannot copy: {e}");
+            eprintln!("patina: cannot copy: {e}");
         }
         hide(ctx, &self.shared);
         // macOS: hide the app before any auto-paste, so focus goes back to the app the user
@@ -147,7 +150,7 @@ impl App {
             std::thread::spawn(|| {
                 std::thread::sleep(Duration::from_millis(100));
                 if let Err(e) = platform::send_paste() {
-                    eprintln!("maccy-alternative: auto-paste failed (text stays copied): {e}");
+                    eprintln!("patina: auto-paste failed (text stays copied): {e}");
                 }
             });
         }
@@ -461,7 +464,7 @@ fn spawn_watcher(ctx: egui::Context, shared: Shared) {
             let mut clipboard = match arboard::Clipboard::new() {
                 Ok(c) => c,
                 Err(e) => {
-                    eprintln!("maccy-alternative: cannot watch the clipboard: {e}");
+                    eprintln!("patina: cannot watch the clipboard: {e}");
                     return;
                 }
             };
@@ -489,7 +492,7 @@ fn spawn_watcher(ctx: egui::Context, shared: Shared) {
             }
         });
     if let Err(e) = spawned {
-        eprintln!("maccy-alternative: cannot start the clipboard watcher: {e}");
+        eprintln!("patina: cannot start the clipboard watcher: {e}");
     }
 }
 
@@ -501,7 +504,7 @@ mod tests {
     fn hidden_state() -> Shared {
         // Nothing is written: the folder is only read, and it does not exist.
         let dir = std::env::temp_dir().join(format!(
-            "maccy-alternative-app-test-{}-never-created",
+            "patina-app-test-{}-never-created",
             std::process::id()
         ));
         Arc::new(Mutex::new(State::new(Store::new(dir))))

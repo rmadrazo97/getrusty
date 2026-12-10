@@ -14,7 +14,7 @@ use eframe::egui;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
-use maccy_alternative::{name_and_version, APP_NAME};
+use patina::{name_and_version, APP_NAME};
 
 use super::state::{self, lock, Shared, View};
 
@@ -55,8 +55,7 @@ pub fn create(ctx: egui::Context, shared: Shared) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
 
     let size = 64;
-    let icon = Icon::from_rgba(maccy_alternative::icon::rgba(size), size, size)
-        .map_err(|e| e.to_string())?;
+    let icon = Icon::from_rgba(patina::icon::rgba(size), size, size).map_err(|e| e.to_string())?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_tooltip(tooltip(false, hotkey_error.as_deref()))
@@ -164,17 +163,17 @@ pub fn spawn(ctx: egui::Context, shared: Shared) {
         .name("tray".into())
         .spawn(move || {
             if let Err(e) = gtk::init() {
-                eprintln!("maccy-alternative: cannot start GTK for the tray: {e}");
+                eprintln!("patina: cannot start GTK for the tray: {e}");
                 return;
             }
             if let Err(e) = create(ctx, shared) {
-                eprintln!("maccy-alternative: cannot create the tray icon: {e}");
+                eprintln!("patina: cannot create the tray icon: {e}");
                 return;
             }
             gtk::main();
         });
     if let Err(e) = spawned {
-        eprintln!("maccy-alternative: cannot start the tray thread: {e}");
+        eprintln!("patina: cannot start the tray thread: {e}");
     }
 }
 
@@ -182,7 +181,7 @@ pub fn spawn(ctx: egui::Context, shared: Shared) {
 #[cfg(not(target_os = "linux"))]
 pub fn spawn(ctx: egui::Context, shared: Shared) {
     if let Err(e) = create(ctx, shared) {
-        eprintln!("maccy-alternative: cannot create the tray icon: {e}");
+        eprintln!("patina: cannot create the tray icon: {e}");
     }
 }
 
@@ -192,7 +191,7 @@ mod tests {
     use crate::app::platform;
     use crate::app::state::{lock, Shared, State, View};
     use eframe::egui;
-    use maccy_alternative::store::Store;
+    use patina::store::Store;
     use std::sync::{Arc, Mutex};
 
     fn ids() -> MenuIds {
@@ -208,7 +207,7 @@ mod tests {
     fn hidden_state() -> Shared {
         // Nothing is written: the folder is only read, and it does not exist.
         let dir = std::env::temp_dir().join(format!(
-            "maccy-alternative-tray-test-{}-never-created",
+            "patina-tray-test-{}-never-created",
             std::process::id()
         ));
         Arc::new(Mutex::new(State::new(Store::new(dir))))
@@ -248,10 +247,10 @@ mod tests {
 
     #[test]
     fn tooltip_shows_pause_and_hotkey_failure() {
-        assert_eq!(tooltip(false, None), "Maccy alternative");
-        assert_eq!(tooltip(true, None), "Maccy alternative (paused)");
+        assert_eq!(tooltip(false, None), "Patina");
+        assert_eq!(tooltip(true, None), "Patina (paused)");
         let tip = tooltip(true, Some("cannot register the hotkey: taken"));
-        assert!(tip.starts_with("Maccy alternative (paused)"));
+        assert!(tip.starts_with("Patina (paused)"));
         assert!(tip.contains("hotkey unavailable"));
     }
 
