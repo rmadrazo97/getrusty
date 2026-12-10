@@ -15,6 +15,13 @@ path = "src/lib.rs"
 name = "explain-and-send-screenshots-alternative"
 path = "src/main.rs"
 
+# The macOS icon helper for scripts/package.sh. Its source is under src/ and its tests run with
+# `cargo test`, so coverage tools measure it like the library it calls.
+[[example]]
+name = "iconset"
+path = "src/iconset_example.rs"
+test = true
+
 [dependencies]
 ab_glyph = "0.2"
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
