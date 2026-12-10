@@ -1,17 +1,17 @@
 [package]
-name = "maccy-alternative"
-version = "0.1.0"
+name = "patina"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
-description = "A small clipboard manager: an alternative to Maccy for macOS, Windows and Linux."
+description = "Patina: a small clipboard manager for macOS, Windows and Linux."
 publish = false
 
 [lib]
-name = "maccy_alternative"
+name = "patina"
 path = "src/lib.rs"
 
 [[bin]]
-name = "maccy-alternative"
+name = "patina"
 path = "src/main.rs"
 
 [dependencies]
