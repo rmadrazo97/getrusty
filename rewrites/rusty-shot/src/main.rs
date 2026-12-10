@@ -7,6 +7,13 @@ fn main() -> eframe::Result {
     if let Some(code) = command(std::env::args_os()) {
         std::process::exit(code);
     }
+    // macOS: from the dmg (or anywhere outside Applications), install and relaunch.
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    rusty_shot::self_install::at_start(
+        rusty_shot::messages::APP_NAME,
+        rusty_shot::version(),
+        &args,
+    );
     rusty_shot::app::run()
 }
 

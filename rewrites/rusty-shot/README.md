@@ -63,14 +63,20 @@ the first time.
 
 ### macOS (11 or later; Apple silicon `macos-aarch64`, Intel `macos-x86_64`)
 
-1. Unzip the download and move **Rusty Shot** to Applications.
-2. Open it. macOS blocks it the first time.
+1. Unzip the download.
+2. Open **Rusty Shot**. macOS blocks it the first time.
    - **macOS 15 (Sequoia) and later**: open **System Settings > Privacy & Security**, scroll
      to Security, and click **Open Anyway** next to the message about the app. Confirm with
      your password, then open it again.
    - **Older macOS**: right-click (or Control-click) the app in Finder, choose **Open**, then
      **Open** again.
-3. The app has no Dock icon; look for Rusty's icon in the menu bar.
+3. Started from anywhere outside an Applications folder (the download folder, or the dmg when
+   you use one), the app moves itself: it copies itself to `/Applications` (or to
+   `~/Applications` when you have no admin rights), starts from there and ejects the dmg it
+   came from. Nothing to drag, and no message unless something fails; then it says so once and
+   keeps running from where you started it. An equal or newer copy already in Applications is
+   never replaced: that copy opens instead.
+4. The app has no Dock icon; look for Rusty's icon in the menu bar.
 
 ### Windows 10 and 11 (`windows-x86_64`)
 
