@@ -25,14 +25,13 @@ import {
 const read = (rel) => readFile(join(ROOT, rel), 'utf8');
 const catalog = JSON.parse(await read('public/catalog/apps.json'));
 const apps = catalog.apps;
-const maccy = apps.find((a) => a.slug === 'maccy-alternative');
-const shots = apps.find((a) => a.slug === 'explain-and-send-screenshots-alternative');
+const patina = apps.find((a) => a.slug === 'patina');
+const shots = apps.find((a) => a.slug === 'rusty-shot');
 const notes = apps.find((a) => a.slug === 'example-notes');
 
 const PAGES = ['public/index.html', 'public/app.html', 'public/requests.html', 'public/about.html', 'public/404.html'];
 const BANNER = 'Proof of concept, not launched. The two apps listed are real betas with unsigned downloads; other entries are placeholder examples.';
-const FOOTER =
-  "Rusty lists independent, lightweight alternatives written in Rust. Rusty is not affiliated with, or endorsed by, the makers of the apps it offers alternatives to; their names are their owners' trademarks and are used only to describe what each alternative replaces.";
+const FOOTER = 'Rusty makes light, fast desktop apps built in Rust. Each one is an original Rusty app with its own name.';
 
 const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const WIN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -58,7 +57,8 @@ for (const page of PAGES) {
     assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
     assert.match(html, /<link rel="icon" href="\/favicon\.svg"/);
     assert.ok(html.includes(`<div class="banner">${BANNER}</div>`), 'banner');
-    assert.ok(html.includes(FOOTER), 'footer disclaimer');
+    assert.ok(html.includes(FOOTER), 'footer');
+    assert.doesNotMatch(html, /\balternatives?\b|trademark|affiliated/i, 'no alternative framing or disclaimer');
     assert.match(html, /<a class="skip-link" href="#main">/);
     assert.match(html, /<main id="main"/);
     for (const label of ['Discover', 'Requests', 'How it works']) assert.ok(html.includes(`</span>${label}</a>`), label);
@@ -117,11 +117,41 @@ test('the wallpaper and icons are Rusty-made SVG files under public/brand/', asy
 });
 
 test('iconFor picks the icon by slug, with a fallback', () => {
-  assert.equal(iconFor('maccy-alternative'), '/brand/icons/maccy-alternative.svg');
-  assert.equal(iconFor('explain-and-send-screenshots-alternative'), '/brand/icons/explain-and-send-screenshots-alternative.svg');
+  assert.equal(iconFor('patina'), '/brand/icons/patina.svg');
+  assert.equal(iconFor('rusty-shot'), '/brand/icons/rusty-shot.svg');
+  assert.equal(iconFor('maccy-alternative'), FALLBACK_ICON);
+  assert.equal(iconFor('explain-and-send-screenshots-alternative'), FALLBACK_ICON);
   assert.equal(iconFor('example-notes'), FALLBACK_ICON);
   assert.equal(iconFor('no-such-app'), '/brand/icons/fallback.svg');
   assert.equal(iconFor(undefined), FALLBACK_ICON);
+});
+
+test('the icons are named after the apps and the old icon files are gone', async () => {
+  assert.deepEqual(ICON_SLUGS, ['patina', 'rusty-shot']);
+  for (const slug of ['maccy-alternative', 'explain-and-send-screenshots-alternative']) {
+    await assert.rejects(stat(join(ROOT, `public/brand/icons/${slug}.svg`)), { code: 'ENOENT' }, slug);
+  }
+});
+
+// Original apps, no other apps' names
+
+test('the hero says Rusty makes light, fast desktop apps built in Rust', async () => {
+  const html = await read('public/index.html');
+  const lede = html.match(/<p class="lede">([^<]*)<\/p>/)?.[1] ?? '';
+  assert.match(lede, /^Rusty makes light, fast desktop apps built in Rust\./);
+});
+
+test('no file under public/ names the old apps, except the redirect map and the patina v0.1.0 download URLs', async () => {
+  const OLD = /maccy|explain[\s-]+and[\s-]+send/i;
+  for (const path of await files(join(ROOT, 'public'))) {
+    const rel = relative(ROOT, path).split('\\').join('/');
+    if (rel === 'public/js/redirects.js') continue;
+    let text = await readFile(path, 'utf8');
+    if (rel === 'public/catalog/apps.json') {
+      for (const d of patina.downloads) text = text.replace(d.url, '');
+    }
+    assert.doesNotMatch(text, OLD, rel);
+  }
 });
 
 // OS and chip
@@ -140,19 +170,19 @@ test('detectPlatform reads the OS and, on macOS, the chip only from the client h
 });
 
 test('downloadArch reads the chip from the file name', () => {
-  assert.deepEqual(maccy.downloads.map(downloadArch), ['arm64', 'x86_64', 'x86_64', 'x86_64']);
+  assert.deepEqual(patina.downloads.map(downloadArch), ['arm64', 'x86_64', 'x86_64', 'x86_64']);
   assert.equal(downloadArch(shots.downloads[0]), 'arm64');
   assert.equal(downloadArch({ platform: 'linux', url: 'https://github.com/o/r/releases/download/v1/app.tar.gz' }), null);
 });
 
 test('pickPrimaryDownloads offers the build for the visitor, or both macOS builds when the chip is unknown', () => {
-  const [macArm, macIntel, win, linux] = maccy.downloads;
-  assert.deepEqual(pickPrimaryDownloads(maccy.downloads, { os: 'macos', arch: 'arm64' }), [macArm]);
-  assert.deepEqual(pickPrimaryDownloads(maccy.downloads, { os: 'macos', arch: 'x86_64' }), [macIntel]);
-  assert.deepEqual(pickPrimaryDownloads(maccy.downloads, { os: 'macos', arch: null }), [macArm, macIntel]);
-  assert.deepEqual(pickPrimaryDownloads(maccy.downloads, { os: 'windows', arch: 'x86_64' }), [win]);
-  assert.deepEqual(pickPrimaryDownloads(maccy.downloads, { os: 'linux', arch: null }), [linux]);
-  assert.deepEqual(pickPrimaryDownloads(maccy.downloads, { os: null, arch: null }), []);
+  const [macArm, macIntel, win, linux] = patina.downloads;
+  assert.deepEqual(pickPrimaryDownloads(patina.downloads, { os: 'macos', arch: 'arm64' }), [macArm]);
+  assert.deepEqual(pickPrimaryDownloads(patina.downloads, { os: 'macos', arch: 'x86_64' }), [macIntel]);
+  assert.deepEqual(pickPrimaryDownloads(patina.downloads, { os: 'macos', arch: null }), [macArm, macIntel]);
+  assert.deepEqual(pickPrimaryDownloads(patina.downloads, { os: 'windows', arch: 'x86_64' }), [win]);
+  assert.deepEqual(pickPrimaryDownloads(patina.downloads, { os: 'linux', arch: null }), [linux]);
+  assert.deepEqual(pickPrimaryDownloads(patina.downloads, { os: null, arch: null }), []);
   assert.deepEqual(pickPrimaryDownloads(notes.downloads, { os: 'macos', arch: 'arm64' }), []);
   assert.deepEqual(pickPrimaryDownloads([win], { os: 'macos', arch: 'arm64' }), []);
 });
@@ -160,13 +190,15 @@ test('pickPrimaryDownloads offers the build for the visitor, or both macOS build
 // Version
 
 test('parseVersion reads X.Y.Z from release file names', () => {
-  for (const d of [...maccy.downloads, ...shots.downloads]) assert.equal(parseVersion(d.url), '0.1.0', d.url);
+  for (const d of patina.downloads) assert.equal(parseVersion(d.url), '0.1.0', d.url);
+  for (const d of shots.downloads) assert.equal(parseVersion(d.url), '0.2.0', d.url);
+  assert.equal(appVersion(shots), '0.2.0');
   assert.equal(parseVersion('app-1.2.0-beta.1-macos-arm64.zip'), '1.2.0-beta.1');
   assert.equal(parseVersion('app-v2.10.3-linux-x86_64.tar.gz'), '2.10.3');
   assert.equal(parseVersion('app-macos-arm64.zip'), null);
   assert.equal(parseVersion('app1.2.3.zip'), null);
   assert.equal(parseVersion(''), null);
-  assert.equal(appVersion(maccy), '0.1.0');
+  assert.equal(appVersion(patina), '0.1.0');
   assert.equal(appVersion(notes), null);
 });
 
@@ -174,13 +206,13 @@ test('parseVersion reads X.Y.Z from release file names', () => {
 
 test('filterApps matches name or summary, ignoring case and spaces, and filters by category', () => {
   const slugs = (list) => list.map((a) => a.slug);
-  assert.deepEqual(slugs(filterApps(apps, { query: 'Maccy' })), ['maccy-alternative']);
-  assert.deepEqual(slugs(filterApps(apps, { query: 'highlighter' })), ['explain-and-send-screenshots-alternative']);
-  assert.deepEqual(slugs(filterApps(apps, { query: '  CLIPBOARD  ' })), ['maccy-alternative']);
+  assert.deepEqual(slugs(filterApps(apps, { query: 'Patina' })), ['patina']);
+  assert.deepEqual(slugs(filterApps(apps, { query: 'highlighter' })), ['rusty-shot']);
+  assert.deepEqual(slugs(filterApps(apps, { query: '  CLIPBOARD  ' })), ['patina']);
   assert.deepEqual(slugs(filterApps(apps, { query: '' })), slugs(apps));
   assert.deepEqual(slugs(filterApps(apps, {})), slugs(apps));
   assert.deepEqual(slugs(filterApps(apps, { category: 'Productivity' })), ['example-notes']);
-  assert.deepEqual(slugs(filterApps(apps, { category: 'Utilities', query: 'screenshot' })), ['explain-and-send-screenshots-alternative']);
+  assert.deepEqual(slugs(filterApps(apps, { category: 'Utilities', query: 'screenshot' })), ['rusty-shot']);
   assert.deepEqual(filterApps(apps, { category: 'Games' }), []);
   assert.deepEqual(filterApps(apps, { query: 'nothing matches this' }), []);
 });
@@ -243,13 +275,13 @@ test('no page or script renders the catalogue alternativeTo field', async () => 
 // App page stats
 
 test('appStats shows exactly the six catalogue-derived stats', () => {
-  assert.deepEqual(appStats(maccy), [
+  assert.deepEqual(appStats(patina), [
     { label: 'Status', value: 'Beta' },
     { label: 'Version', value: '0.1.0' },
     { label: 'Platforms', value: 'macOS, Windows, Linux' },
     { label: 'Category', value: 'Utilities' },
-    { label: 'Licence/Credit', value: 'Maccy (MIT)' },
-    { label: 'Source', value: 'GitHub', href: maccy.source },
+    { label: 'Licence/Credit', value: 'Independent build' },
+    { label: 'Source', value: 'GitHub', href: patina.source },
   ]);
   assert.deepEqual(appStats(shots)[4], { label: 'Licence/Credit', value: 'Independent build' });
   assert.deepEqual(appStats(notes), [

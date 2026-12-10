@@ -59,7 +59,7 @@ function row(r, uid) {
     el(
       'div',
       { class: 'body' },
-      el('h3', {}, `Alternative to ${r.alternativeTo}`),
+      el('h3', {}, `Request: ${r.alternativeTo}`),
       r.platforms?.length ? el('span', { class: 'tag' }, r.platforms.join(', ')) : null,
       el('p', {}, r.why),
     ),
@@ -73,7 +73,7 @@ form.addEventListener('submit', async (event) => {
   const why = clean(data.get('why'), LIMITS.why);
   const platforms = data.getAll('platforms').filter((p) => ['macos', 'windows', 'linux'].includes(p));
   if (alternativeTo.length < 2 || why.length < 10) {
-    show('Name the app and say in a sentence why it needs a lighter alternative.', true);
+    show('Name the app and say in a sentence why Rusty should make a light, fast app for it.', true);
     return;
   }
   const submit = form.querySelector('button[type=submit]');

@@ -3,6 +3,7 @@
 import { backend, clean, LIMITS, visitorId } from './backend.js';
 import { appIcon, creditLine, downloadLabel, el, loadCatalog, statusTag } from './catalog.js';
 import { appStats, detectPlatform, downloadArch, pickPrimaryDownloads, platformLabel } from './logic.js';
+import { redirectFor } from './redirects.js';
 
 const slug = new URLSearchParams(location.search).get('app') ?? '';
 const head = document.getElementById('app-head');
@@ -217,4 +218,6 @@ form.addEventListener('submit', async (event) => {
   await renderReports();
 });
 
-main().catch((e) => head.replaceChildren(el('p', { class: 'notice error' }, e.message)));
+const moved = redirectFor(slug);
+if (moved) location.replace(moved);
+else main().catch((e) => head.replaceChildren(el('p', { class: 'notice error' }, e.message)));

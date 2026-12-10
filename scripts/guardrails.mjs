@@ -1,7 +1,8 @@
 // Rusty's product rules, as code. `npm test` runs them (tests/guardrails.test.mjs), so a change
 // that breaks one fails CI. The rules:
-//   1. A catalogue entry is "an alternative to X": its name is either free of X or exactly
-//      "X alternative" / "Alternative to X", and nothing on the site (public/) calls one "X in Rust".
+//   1. A catalogue entry is an original Rusty app with its own name. Entries have no
+//      alternativeTo field, and neither the name nor the summary says "alternative to X" or
+//      "X alternative"; the name does not say "in Rust".
 //   2. No logos or artwork of other apps: the only images allowed are Rusty's own, in
 //      public/brand/ (and public/favicon.svg), and catalogue entries have no image fields.
 //   3. One phrase is banned everywhere (the name of a certain vendor's app marketplace). It is
@@ -19,11 +20,13 @@ export const BANNED_PHRASE = new RegExp(['app', 'store'].join('[\\s_-]*'), 'i');
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.avif', '.bmp', '.icns']);
 const TEXT_EXT = new Set(['.md', '.html', '.css', '.js', '.mjs', '.json', '.yml', '.yaml', '.rules', '.txt', '.toml', '.rs']);
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', '.firebase']);
-const ENTRY_KEYS = ['slug', 'name', 'alternativeTo', 'status', 'summary', 'category', 'platforms', 'downloads', 'source', 'credit'];
+const ENTRY_KEYS = ['slug', 'name', 'status', 'summary', 'category', 'platforms', 'downloads', 'source', 'credit'];
 const CREDIT_KEYS = ['project', 'url', 'license'];
 const STATUSES = ['placeholder', 'requested', 'planned', 'beta', 'stable'];
 const NOT_BUILT = ['placeholder', 'requested', 'planned'];
 const PLATFORMS = ['macos', 'windows', 'linux'];
+// "alternative to X" or "X alternative": any use of "alternative" as a noun for the app.
+export const ALTERNATIVE = /\balternatives?\b/i;
 const RELEASE_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/releases\/download\/[^\s]+$/;
 
 export async function walk(dir = ROOT) {
@@ -50,20 +53,21 @@ export function checkCatalog(data) {
       problems.push(`${at}: not an object`);
       continue;
     }
-    for (const k of Object.keys(app)) if (!ENTRY_KEYS.includes(k)) problems.push(`${at}: unknown field "${k}" (no logos or images)`);
+    for (const k of Object.keys(app)) {
+      if (k === 'alternativeTo') problems.push(`${at}: no alternativeTo field: an entry is an original app with its own name`);
+      else if (!ENTRY_KEYS.includes(k)) problems.push(`${at}: unknown field "${k}" (no logos or images)`);
+    }
     for (const k of ENTRY_KEYS) if (!(k in app)) problems.push(`${at}: missing field "${k}"`);
     if (typeof app.slug !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(app.slug)) problems.push(`${at}: slug must be lower-case letters, digits and dashes`);
     if (slugs.has(app.slug)) problems.push(`${at}: duplicate slug`);
     slugs.add(app.slug);
-    for (const k of ['name', 'alternativeTo', 'summary']) {
+    for (const k of ['name', 'summary']) {
       if (typeof app[k] !== 'string' || !app[k].trim()) problems.push(`${at}: ${k} must be non-empty text`);
     }
     if (!STATUSES.includes(app.status)) problems.push(`${at}: status must be one of ${STATUSES.join(', ')}`);
-    if (typeof app.name === 'string' && typeof app.alternativeTo === 'string' && app.alternativeTo.trim()) {
-      const alt = escape(app.alternativeTo.trim());
-      const allowed = new RegExp(`^(${alt} alternative|alternative to ${alt})$`, 'i');
-      if (new RegExp(alt, 'i').test(app.name) && !allowed.test(app.name.trim())) {
-        problems.push(`${at}: the name may contain "${app.alternativeTo}" only as "${app.alternativeTo} alternative" or "Alternative to ${app.alternativeTo}"`);
+    for (const k of ['name', 'summary']) {
+      if (typeof app[k] === 'string' && ALTERNATIVE.test(app[k])) {
+        problems.push(`${at}: the ${k} must not present the app as an alternative ("alternative to X" or "X alternative")`);
       }
     }
     if (typeof app.name === 'string' && /\bin rust\b/i.test(app.name)) problems.push(`${at}: the name must not say "in Rust"`);
@@ -99,10 +103,13 @@ export function checkCatalog(data) {
   return problems;
 }
 
-/** Problems found in the text files and images under `root` (the repo by default). */
-export async function checkTree(alternatives, root = ROOT) {
+/**
+ * Problems found in the text files and images under `root` (the repo by default). `otherApps`
+ * names apps the site must never call "<app> in Rust".
+ */
+export async function checkTree(otherApps = [], root = ROOT) {
   const problems = [];
-  const inRust = alternatives.map((a) => new RegExp(`${escape(a)}\\s+in\\s+rust`, 'i'));
+  const inRust = otherApps.map((a) => new RegExp(`${escape(a)}\\s+in\\s+rust`, 'i'));
   for (const path of await walk(root)) {
     const rel = relative(root, path).split('\\').join('/');
     const ext = extname(path).toLowerCase();
@@ -115,7 +122,8 @@ export async function checkTree(alternatives, root = ROOT) {
     if (BANNED_PHRASE.test(text)) problems.push(`${rel}: uses a banned phrase (see scripts/guardrails.mjs, rule 3)`);
     // What visitors see: the site. Specs and notes may quote the rule itself.
     if (rel.startsWith('public/')) {
-      for (const re of inRust) if (re.test(text)) problems.push(`${rel}: says "<app> in Rust"; say "alternative to <app>"`);
+      for (const re of inRust) if (re.test(text)) problems.push(`${rel}: says "<app> in Rust"`);
+      if (ext === '.html' && ALTERNATIVE.test(text)) problems.push(`${rel}: presents an app as an alternative (rule 1)`);
     }
   }
   return problems;

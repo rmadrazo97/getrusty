@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#1a0d08">
   <title>Request an app · Rusty</title>
-  <meta name="description" content="Rusty: lightweight Rust alternatives to heavy desktop apps. Request apps, vote, and report bugs.">
+  <meta name="description" content="Rusty makes light, fast desktop apps built in Rust. Request apps, vote, and report bugs.">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/styles.css">
@@ -41,13 +41,13 @@
       <div class="banner">Proof of concept, not launched. The two apps listed are real betas with unsigned downloads; other entries are placeholder examples.</div>
       <main id="main" tabindex="-1">
         <h1>Request an app</h1>
-        <p class="lede">Which heavy app should get a lightweight alternative? Requests with enough votes go to the factory, which writes a spec and starts the rewrite once the maintainer accepts it.</p>
+        <p class="lede">Which light, fast app should Rusty make next? Requests with enough votes go to the factory, which writes a spec and starts the rewrite once the maintainer accepts it.</p>
         <section class="panel glass" aria-label="New request">
           <form id="request-form" class="stack">
-            <label>An alternative to which app?
+            <label>What app do you need?
               <input name="alternativeTo" required minlength="2" maxlength="80" placeholder="For example: a chat, notes or music app" autocomplete="off">
             </label>
-            <label>Why? <span class="hint">What is slow or heavy about it, and what must the alternative keep?</span>
+            <label>Why? <span class="hint">What is slow or heavy about what you use now, and what must the new app do?</span>
               <textarea name="why" required minlength="10" maxlength="1000"></textarea>
             </label>
             <fieldset class="card">
@@ -65,7 +65,7 @@
         <div id="requests" class="list" aria-live="polite"><p class="empty">Loading requests…</p></div>
       </main>
       <footer class="site">
-        <p>Rusty lists independent, lightweight alternatives written in Rust. Rusty is not affiliated with, or endorsed by, the makers of the apps it offers alternatives to; their names are their owners' trademarks and are used only to describe what each alternative replaces.</p>
+        <p>Rusty makes light, fast desktop apps built in Rust. Each one is an original Rusty app with its own name.</p>
       </footer>
     </div>
   </div>

@@ -48,7 +48,7 @@ test('a request that is too short is refused before anything is sent', async () 
   await form.dispatch('submit');
   assert.ok(!notice.hidden);
   assert.equal(notice.className, 'notice error');
-  assert.equal(notice.textContent, 'Name the app and say in a sentence why it needs a lighter alternative.');
+  assert.equal(notice.textContent, 'Name the app and say in a sentence why Rusty should make a light, fast app for it.');
 });
 
 test('a request that cannot be sent says why and keeps the form usable', async () => {

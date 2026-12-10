@@ -57,7 +57,7 @@ test('the head panel shows the glowing 128px icon, the name and the status, and 
   assert.ok(icon.classList.contains('glow'));
   assert.equal(head.querySelector('.tags .tag').textContent, 'Beta');
   assert.equal(head.querySelector('.alt'), null);
-  assert.doesNotMatch(head.textContent, /Alternative to/);
+  assert.doesNotMatch(head.textContent, /alternative/i);
   assert.equal(document.title, `${app.name} · Rusty`);
 });
 
