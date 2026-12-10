@@ -7,6 +7,17 @@ export async function loadCatalog() {
   return data.apps;
 }
 
+// Slugs an entry had before it was renamed, mapped to its slug now, so old app-page links still work.
+export const RENAMED_SLUGS = {
+  'maccy-alternative': 'patina',
+  'explain-and-send-screenshots-alternative': 'rusty-shot',
+};
+
+/** The slug an app page should show: renamed slugs resolve to the new one. */
+export function currentSlug(slug) {
+  return Object.hasOwn(RENAMED_SLUGS, slug) ? RENAMED_SLUGS[slug] : slug;
+}
+
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -67,7 +78,6 @@ export function appCard(app) {
     { class: 'card' },
     el('div', {}, statusTag(app.status), app.category ? el('span', { class: 'tag' }, app.category) : null),
     el('h3', {}, app.name),
-    el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
     el('p', {}, app.summary),
     creditLine(app),
     el(

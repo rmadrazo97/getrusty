@@ -24,7 +24,7 @@ Stack: plain HTML, CSS and ES modules on Firebase Hosting (Spark plan, no billin
 
 Checked by `npm test`, so CI fails when one is broken:
 
-- Every entry is listed as "alternative to X", never "X in Rust", and its name does not contain X.
+- Every entry is an original Rusty app with its own name; no entry is called an alternative to another app.
 - No logos or artwork of other apps; the only images are Rusty's own, in `public/brand/`.
 - The name of a certain vendor's app marketplace is never used (pattern in `scripts/guardrails.mjs`).
 - Placeholders say so and have no downloads; real downloads are GitHub Releases assets.

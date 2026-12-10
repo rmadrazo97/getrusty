@@ -1,9 +1,12 @@
 // One catalogue entry: bug reports and feature requests, stored in Firestore `reports/{id}`
 // with kind "bug" or "feature". A scheduled job forwards each one to the factory's tracker.
 import { backend, clean, LIMITS, visitorId } from './backend.js';
-import { creditLine, el, loadCatalog, statusTag } from './catalog.js';
+import { creditLine, currentSlug, el, loadCatalog, statusTag } from './catalog.js';
 
-const slug = new URLSearchParams(location.search).get('app') ?? '';
+const requested = new URLSearchParams(location.search).get('app') ?? '';
+const slug = currentSlug(requested);
+// An old link to a renamed app: move the address to the new slug.
+if (slug !== requested) history.replaceState(null, '', `/app.html?app=${encodeURIComponent(slug)}`);
 const head = document.getElementById('app-head');
 const form = document.getElementById('report-form');
 const notice = document.getElementById('report-notice');
@@ -71,7 +74,7 @@ async function main() {
   head.replaceChildren(
     el('div', {}, statusTag(app.status)),
     el('h1', {}, app.name),
-    el('p', { class: 'lede' }, `Alternative to ${app.alternativeTo}. ${app.summary}`),
+    el('p', { class: 'lede' }, app.summary),
     creditLine(app),
   );
   for (const t of tabs) t.addEventListener('click', () => setKind(t.dataset.kind));

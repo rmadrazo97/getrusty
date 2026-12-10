@@ -9,7 +9,6 @@ const catalog = JSON.parse(await readFile(join(ROOT, 'public/catalog/apps.json')
 const valid = {
   slug: 'example',
   name: 'Example: Chat',
-  alternativeTo: 'Bigchat',
   status: 'placeholder',
   summary: 'Placeholder entry.',
   category: 'Communication',
@@ -24,12 +23,18 @@ test('the catalogue follows the product rules', () => {
 });
 
 test('the repo has no banned phrase, no "<app> in Rust" and no outside images', async () => {
-  assert.deepEqual(await checkTree(catalog.apps.map((a) => a.alternativeTo)), []);
+  assert.deepEqual(await checkTree(catalog.apps.map((a) => a.name)), []);
 });
 
-test('a name that contains the app it replaces is refused', () => {
-  const problems = checkCatalog({ version: 1, apps: [{ ...valid, name: 'Bigchat Lite' }] });
-  assert.ok(problems.some((p) => p.includes('may contain')));
+test('the example placeholder entry passes on its own', () => {
+  const example = catalog.apps.find((a) => a.slug === 'example-notes');
+  assert.equal(example.status, 'placeholder');
+  assert.deepEqual(checkCatalog({ version: 1, apps: [example] }), []);
+});
+
+test('an alternativeTo field is refused as an unknown key', () => {
+  const problems = checkCatalog({ version: 1, apps: [{ ...valid, alternativeTo: 'Bigchat' }] });
+  assert.ok(problems.some((p) => p.includes('unknown field "alternativeTo"')));
 });
 
 test('a name that says "in Rust" is refused', () => {
@@ -50,12 +55,16 @@ test('a placeholder or requested entry with a download is refused', () => {
   }
 });
 
-test('"<app> alternative" and "Alternative to <app>" are the only names that may contain the app', () => {
-  for (const name of ['Bigchat alternative', 'Alternative to Bigchat']) {
-    assert.deepEqual(checkCatalog({ version: 1, apps: [{ ...valid, status: 'requested', name }] }), [], name);
+test('a name or summary that says "alternative to <app>" or "<app> alternative" is refused', () => {
+  for (const text of ['Bigchat alternative', 'Alternative to Bigchat', 'A light alternative to Bigchat.', 'Bigchat Alternatives']) {
+    for (const k of ['name', 'summary']) {
+      const app = { ...valid, status: 'requested', [k]: text };
+      const problems = checkCatalog({ version: 1, apps: [app] });
+      assert.ok(problems.some((p) => p.includes(`the ${k} must not say`)), `${k}: ${text}`);
+    }
   }
-  const problems = checkCatalog({ version: 1, apps: [{ ...valid, status: 'requested', name: 'Bigchat Next' }] });
-  assert.ok(problems.some((p) => p.includes('may contain')));
+  const own = { ...valid, status: 'requested', name: 'Patina', summary: 'A light, fast clipboard manager.' };
+  assert.deepEqual(checkCatalog({ version: 1, apps: [own] }), []);
 });
 
 test('a credit names the project, an https URL and the licence', () => {
