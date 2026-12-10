@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds and packages Rusty Shot for one Rust target.
 # Usage: package.sh <rust-target> <out-dir>   (VERSION from the environment, else Cargo.toml)
-# Writes <slug>-<version>-<platform>.<ext> into <out-dir> (on Linux a .tar.gz and, when dpkg-deb
-# is available, a .deb). Runs under bash on macOS, Windows (Git Bash) and Linux; needs no
-# network beyond crates.io and no secrets.
+# Writes <slug>-<version>-<platform>.<ext> into <out-dir>: for macOS a .dmg and a zipped .app (the
+# dmg's Finder layout uses osascript; a plain dmg is built if that fails), on Linux a .tar.gz and,
+# when dpkg-deb is available, a .deb. Runs under bash on macOS, Windows (Git Bash) and Linux;
+# needs no network beyond crates.io and no secrets.
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
@@ -31,7 +32,155 @@ cd "$crate"
 cargo build --release --locked --target "$target"
 bin_dir="${CARGO_TARGET_DIR:-$crate/target}/$target/release"
 stage="$(mktemp -d)"
-trap 'rm -rf "$stage"' EXIT
+die() {
+  echo "package.sh: $*" >&2
+  exit 1
+}
+
+# ---- macOS disk image -------------------------------------------------------------------
+# make_dmg <signed.app> <dmg-path> <work-dir> <background-writer...>
+# Writes a compressed, ad-hoc signed dmg holding the app and an Applications link. When the
+# Finder layout works the window is branded: dark rust background (rendered by the app from
+# the SVG in src/dmg.rs via `<background-writer> --write-dmg-background <png> <scale>`),
+# the app on the glow and Applications in the lower right. If the Finder script fails or times
+# out (it can wait forever for Automation permission on a build machine) the dmg is plain.
+DMG_MOUNTS=()
+dmg_detach() { # <mount-point>: detach, retrying while Finder still holds the volume
+  local i
+  for i in 1 2 3 4 5; do
+    hdiutil detach "$1" -quiet && return 0
+    sleep "$i"
+  done
+  hdiutil detach "$1" -force -quiet
+}
+dmg_cleanup() {
+  local m
+  for m in "${DMG_MOUNTS[@]+"${DMG_MOUNTS[@]}"}"; do
+    [ -d "$m" ] && mount | grep -qF " on $m " && hdiutil detach "$m" -force -quiet || true
+  done
+}
+dmg_attach() { # <image> <mount-point> <extra hdiutil options...>
+  local image="$1" mnt="$2"
+  shift 2
+  mkdir -p "$mnt"
+  hdiutil attach "$image" -nobrowse -noautoopen -mountpoint "$mnt" "$@" > /dev/null || return 1
+  DMG_MOUNTS+=("$mnt")
+}
+run_with_timeout() { # <seconds> <command...>: exit status of the command, 124 on timeout
+  local secs="$1" waited=0 pid
+  shift
+  "$@" &
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null; do
+    if [ "$waited" -ge "$secs" ]; then
+      kill "$pid" 2> /dev/null || true
+      wait "$pid" 2> /dev/null || true
+      return 124
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  wait "$pid"
+}
+dmg_layout() { # <mount-point> <app file name> <background file name>
+  osascript - "$1" "$2" "$3" <<'APPLESCRIPT'
+on run argv
+  set mountPath to item 1 of argv
+  set appFile to item 2 of argv
+  set backgroundFile to item 3 of argv
+  tell application "Finder"
+    set theFolder to (POSIX file mountPath) as alias
+    open theFolder
+    set theWindow to container window of theFolder
+    set current view of theWindow to icon view
+    set toolbar visible of theWindow to false
+    set statusbar visible of theWindow to false
+    -- 640 x 400 of content below the title bar.
+    set bounds of theWindow to {200, 120, 840, 548}
+    set viewOptions to icon view options of theWindow
+    set arrangement of viewOptions to not arranged
+    set icon size of viewOptions to 128
+    set text size of viewOptions to 13
+    set background picture of viewOptions to file (".background:" & backgroundFile) of theFolder
+    -- The app on the glow, Applications out of the way in the lower right.
+    set position of item appFile of theFolder to {320, 160}
+    set position of item "Applications" of theFolder to {560, 300}
+    close theWindow
+    open theFolder
+    update theFolder without registering applications
+    delay 2
+    close container window of theFolder
+  end tell
+end run
+APPLESCRIPT
+}
+make_dmg() {
+  local app="$1" dmg="$2" work="$3"
+  shift 3
+  local app_file vol src plain rw mnt check size bg
+  app_file="$(basename "$app")"
+  vol="${app_file%.app}"
+  src="$work/src"
+  plain="$work/plain"
+  rw="$work/rw.dmg"
+  mnt="$work/mnt"
+  check="$work/check"
+  rm -rf "$work" "$dmg"
+  mkdir -p "$src/.background" "$plain"
+
+  ditto "$app" "$src/$app_file"
+  ln -s /Applications "$src/Applications"
+  ditto "$app" "$plain/$app_file"
+  ln -s /Applications "$plain/Applications"
+
+  "$@" --write-dmg-background "$src/.background/background.png" 1 \
+    || die "cannot write the dmg background"
+  "$@" --write-dmg-background "$src/.background/background@2x.png" 2 \
+    || die "cannot write the 2x dmg background"
+  bg=background.png
+  if tiffutil -cathidpicheck "$src/.background/background.png" \
+    "$src/.background/background@2x.png" -out "$src/.background/background.tiff" \
+    > /dev/null 2>&1; then
+    bg=background.tiff
+  fi
+
+  # Room for the app plus Finder's .DS_Store.
+  size=$(($(du -sm "$src" | cut -f1) + 20))
+  hdiutil create -quiet -srcfolder "$src" -volname "$vol" -fs HFS+ -format UDRW \
+    -size "${size}m" -ov "$rw" || die "cannot create $rw"
+  dmg_attach "$rw" "$mnt" -readwrite || die "cannot attach $rw"
+  if run_with_timeout 60 dmg_layout "$mnt" "$app_file" "$bg"; then
+    chmod -Rf go-w "$mnt" || true
+    sync
+    dmg_detach "$mnt" || die "cannot detach $mnt"
+  else
+    echo "package.sh: Finder layout failed, building a plain dmg" >&2
+    dmg_detach "$mnt" || die "cannot detach $mnt"
+    rm -rf "$rw"
+    size=$(($(du -sm "$plain" | cut -f1) + 20))
+    hdiutil create -quiet -srcfolder "$plain" -volname "$vol" -fs HFS+ -format UDRW \
+      -size "${size}m" -ov "$rw" || die "cannot create $rw"
+    sync
+  fi
+
+  hdiutil convert "$rw" -quiet -format UDZO -imagekey zlib-level=9 -o "$dmg" \
+    || die "cannot convert $rw"
+  codesign --force --sign - --timestamp=none "$dmg" || die "cannot sign $dmg"
+  hdiutil verify "$dmg" || die "hdiutil verify failed for $dmg"
+
+  # The copy a user opens must hold a verified app and the Applications link.
+  dmg_attach "$dmg" "$check" -readonly || die "cannot attach $dmg"
+  local ok=1
+  codesign --verify --deep --strict --verbose=2 "$check/$app_file" || ok=0
+  if [ ! -L "$check/Applications" ] || [ "$(readlink "$check/Applications")" != /Applications ]; then
+    echo "package.sh: the dmg has no Applications link" >&2
+    ok=0
+  fi
+  dmg_detach "$check" || die "cannot detach $check"
+  [ "$ok" = 1 ] || die "the app in $dmg does not verify"
+  rm -rf "$work"
+}
+trap 'dmg_cleanup; rm -rf "$stage"' EXIT
 
 case "$platform" in
   macos-*)
@@ -75,6 +224,9 @@ PLIST
     mkdir -p "$check"
     ditto -x -k "$asset" "$check"
     codesign --verify --strict --verbose=2 "$check/$app_name.app"
+    dmg="$out/$slug-$version-$platform.dmg"
+    make_dmg "$bundle" "$dmg" "$stage/dmg" cargo run --release --locked --quiet --
+    echo "wrote $dmg"
     ;;
   windows-*)
     dir="$stage/$slug-$version"

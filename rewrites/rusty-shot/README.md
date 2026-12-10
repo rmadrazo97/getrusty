@@ -63,14 +63,19 @@ the first time.
 
 ### macOS (11 or later; Apple silicon `macos-aarch64`, Intel `macos-x86_64`)
 
-1. Unzip the download and move **Rusty Shot** to Applications.
-2. Open it. macOS blocks it the first time.
+1. Open the disk image, `rusty-shot-<version>-macos-aarch64.dmg` (Apple silicon) or
+   `rusty-shot-<version>-macos-x86_64.dmg` (Intel).
+2. In the window that appears, double-click **Rusty Shot** to open it, or drag it onto the
+   Applications folder first. macOS blocks it the first time.
    - **macOS 15 (Sequoia) and later**: open **System Settings > Privacy & Security**, scroll
      to Security, and click **Open Anyway** next to the message about the app. Confirm with
      your password, then open it again.
    - **Older macOS**: right-click (or Control-click) the app in Finder, choose **Open**, then
      **Open** again.
 3. The app has no Dock icon; look for Rusty's icon in the menu bar.
+
+The same app is also published as a zip (`rusty-shot-<version>-macos-<arch>.zip`): unzip it and
+move **Rusty Shot** to Applications.
 
 ### Windows 10 and 11 (`windows-x86_64`)
 
@@ -128,7 +133,8 @@ cargo test
 ```
 
 `scripts/package.sh <rust-target> <out-dir>` builds a release asset for
-`aarch64-apple-darwin`, `x86_64-apple-darwin` (a zipped `.app`), `x86_64-pc-windows-msvc`
+`aarch64-apple-darwin`, `x86_64-apple-darwin` (a `.dmg` and a zipped `.app`; the dmg window
+gets its background from the SVG in `src/dmg.rs`), `x86_64-pc-windows-msvc`
 (a `.zip`) or `x86_64-unknown-linux-gnu` (a `.tar.gz`, and a `.deb` when `dpkg-deb` is
 installed). `VERSION` in the environment
 overrides the version.
