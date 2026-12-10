@@ -4,13 +4,14 @@
 #   VERSION=0.2.0 bash scripts/package.sh <rust-target> <out-dir>
 #
 # Builds `cargo build --release --locked --target <rust-target>` and writes into <out-dir>:
-#   x86_64-unknown-linux-gnu  patina-<version>-linux-x86_64.tar.gz
+#   x86_64-unknown-linux-gnu  patina-<version>-linux-x86_64.tar.gz and .deb
 #   aarch64-apple-darwin      patina-<version>-macos-arm64.dmg and .zip    (disk image, zipped .app)
 #   x86_64-apple-darwin       patina-<version>-macos-x86_64.dmg and .zip   (disk image, zipped .app)
 #   x86_64-pc-windows-msvc    patina-<version>-windows-x86_64.zip (.exe)
 #
-# Uses bash, coreutils and tar; on macOS codesign, ditto, iconutil, hdiutil, tiffutil and
-# osascript (Finder layout of the dmg window; a plain dmg is built if it fails); on Windows 7z or
+# Uses bash, coreutils and tar; on Linux dpkg-deb for the .deb (skipped with a warning when
+# missing); on macOS codesign, ditto, iconutil, hdiutil, tiffutil and osascript (Finder layout
+# of the dmg window; a plain dmg is built if it fails); on Windows 7z or
 # PowerShell. No network access beyond crates.io, no secrets. Files are staged under
 # target/package/ only.
 set -euo pipefail
@@ -241,6 +242,40 @@ EOF
     ASSET="$OUT/$NAME.tar.gz"
     rm -f "$ASSET"
     tar -C "$STAGE" -czf "$ASSET" "$NAME"
+
+    # The same files as a .deb for Debian, Ubuntu and their relatives, installed under /usr.
+    if ! command -v dpkg-deb > /dev/null 2>&1; then
+      echo "package.sh: warning: dpkg-deb not found, skipping the .deb" >&2
+    else
+      # Debian reads a '-' in the version as the start of a revision, so it becomes '~'.
+      DEB_VERSION="${VERSION//-/\~}"
+      [[ "$DEB_VERSION" =~ ^[0-9] ]] || die "VERSION must start with a digit for the .deb: $VERSION"
+      ROOT="$STAGE/deb"
+      mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share/applications" \
+        "$ROOT/usr/share/icons/hicolor/256x256/apps" "$ROOT/usr/share/doc/$SLUG"
+      install -m 755 "$BIN" "$ROOT/usr/bin/$SLUG"
+      install -m 644 "$DIR/$SLUG.desktop" "$ROOT/usr/share/applications/$SLUG.desktop"
+      install -m 644 "$DIR/$SLUG.png" "$ROOT/usr/share/icons/hicolor/256x256/apps/$SLUG.png"
+      install -m 644 LICENSE "$ROOT/usr/share/doc/$SLUG/copyright"
+      cat > "$ROOT/DEBIAN/control" <<EOF
+Package: $SLUG
+Version: $DEB_VERSION
+Architecture: amd64
+Section: utils
+Priority: optional
+Maintainer: Rusty contributors <noreply@getrusty.app>
+Depends: libgtk-3-0, libayatana-appindicator3-1, libxdo3
+Description: Patina: a small clipboard manager for macOS, Windows and Linux
+ Patina keeps a local history of the text you copy and opens a searchable
+ popup with a global hotkey. History stays on your machine.
+EOF
+      chmod 644 "$ROOT/DEBIAN/control"
+      find "$ROOT" -type d -exec chmod 755 {} +
+      DEB="$OUT/$NAME.deb"
+      rm -f "$DEB"
+      dpkg-deb --build --root-owner-group "$ROOT" "$DEB" || die "dpkg-deb failed for $DEB"
+      echo "package.sh: wrote $DEB"
+    fi
     ;;
 
   macos-*)

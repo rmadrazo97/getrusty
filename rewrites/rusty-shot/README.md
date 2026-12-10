@@ -85,10 +85,26 @@ move **Rusty Shot** to Applications.
 
 ### Linux (`linux-x86_64`)
 
+On Debian, Ubuntu and their relatives, install the `.deb` with apt:
+
+```sh
+sudo apt install ./rusty-shot-0.2.0-linux-x86_64.deb
+```
+
+Rusty Shot then appears in your desktop's app menu with its icon, and apt installs the
+libraries it needs (GTK 3, libayatana-appindicator3 and libxdo). To remove it:
+`sudo apt remove rusty-shot`.
+
+On other distributions, use the `.tar.gz`:
+
 1. Extract: `tar -xzf rusty-shot-0.2.0-linux-x86_64.tar.gz`
-2. Run `./rusty-shot-0.2.0/rusty-shot`.
+2. Run `./rusty-shot-0.2.0/rusty-shot`. For a menu entry, copy `rusty-shot.desktop` to
+   `~/.local/share/applications/` and `rusty-shot.png` to
+   `~/.local/share/icons/hicolor/256x256/apps/`, with the binary on your `PATH`.
 3. It needs GTK 3 and an AppIndicator/StatusNotifier tray (libayatana-appindicator3), and
-   libxdo. On X11 everything works. On Wayland, see below.
+   libxdo.
+
+On X11 everything works. On Wayland, see below.
 
 ## Permissions and platform limits
 
@@ -119,7 +135,8 @@ cargo test
 `scripts/package.sh <rust-target> <out-dir>` builds a release asset for
 `aarch64-apple-darwin`, `x86_64-apple-darwin` (a `.dmg` and a zipped `.app`; the dmg window
 gets its background from `assets/dmg-background.svg`), `x86_64-pc-windows-msvc`
-(a `.zip`) or `x86_64-unknown-linux-gnu` (a `.tar.gz`). `VERSION` in the environment
+(a `.zip`) or `x86_64-unknown-linux-gnu` (a `.tar.gz`, and a `.deb` when `dpkg-deb` is
+installed). `VERSION` in the environment
 overrides the version.
 
 Screen capture uses the `xcap` crate, pinned to 0.4.1 with its `vendored` feature: later
