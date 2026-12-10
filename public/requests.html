@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#1a0d08">
   <title>Request an app · Rusty</title>
   <meta name="description" content="Rusty: lightweight Rust alternatives to heavy desktop apps. Request apps, vote, and report bugs.">
   <meta name="robots" content="noindex">
@@ -10,47 +12,64 @@
   <link rel="stylesheet" href="/css/styles.css">
 </head>
 <body>
-  <div class="banner">Proof of concept, not launched. Nothing has been built yet: entries are requested or placeholder examples, with no downloads.</div>
-  <header class="site">
-    <div class="wrap">
-      <a class="brand" href="/"><img src="/brand/rusty.svg" alt="">Rusty</a>
-      <nav class="site" aria-label="Main">
-        <a href="/">Catalogue</a>
-        <a href="/requests.html" aria-current="page">Request an app</a>
-        <a href="/about.html">How it works</a>
-      </nav>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar glass large" id="sidebar">
+      <div class="sidebar-top">
+        <a class="brand" href="/"><img src="/brand/rusty.svg" alt="" width="28" height="28">Rusty</a>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="site-menu"><span class="menu-lines" aria-hidden="true"></span></button>
+      </div>
+      <div class="sidebar-menu" id="site-menu">
+        <nav aria-label="Main">
+          <ul class="nav-list">
+          <li><a class="nav-item" href="/"><span class="nav-dot" aria-hidden="true"></span>Discover</a></li>
+          </ul>
+          <p class="nav-heading" id="nav-categories">Categories</p>
+          <ul class="nav-list" aria-labelledby="nav-categories">
+          <li><a class="nav-item nav-category" href="/?category=Productivity"><span class="nav-dot" aria-hidden="true"></span>Productivity</a></li>
+          <li><a class="nav-item nav-category" href="/?category=Utilities"><span class="nav-dot" aria-hidden="true"></span>Utilities</a></li>
+          </ul>
+          <p class="nav-heading" id="nav-take-part">Take part</p>
+          <ul class="nav-list" aria-labelledby="nav-take-part">
+          <li><a class="nav-item" href="/requests.html" aria-current="page"><span class="nav-dot" aria-hidden="true"></span>Requests</a></li>
+          <li><a class="nav-item" href="/about.html"><span class="nav-dot" aria-hidden="true"></span>How it works</a></li>
+          </ul>
+        </nav>
+      </div>
+    </aside>
+    <div class="content">
+      <div class="banner">Proof of concept, not launched. The two apps listed are real betas with unsigned downloads; other entries are placeholder examples.</div>
+      <main id="main" tabindex="-1">
+        <h1>Request an app</h1>
+        <p class="lede">Which heavy app should get a lightweight alternative? Requests with enough votes go to the factory, which writes a spec and starts the rewrite once the maintainer accepts it.</p>
+        <section class="panel glass" aria-label="New request">
+          <form id="request-form" class="stack">
+            <label>An alternative to which app?
+              <input name="alternativeTo" required minlength="2" maxlength="80" placeholder="For example: a chat, notes or music app" autocomplete="off">
+            </label>
+            <label>Why? <span class="hint">What is slow or heavy about it, and what must the alternative keep?</span>
+              <textarea name="why" required minlength="10" maxlength="1000"></textarea>
+            </label>
+            <fieldset class="card">
+              <legend>Platforms you need</legend>
+              <label><span><input type="checkbox" name="platforms" value="macos" style="width:auto"> macOS</span></label>
+              <label><span><input type="checkbox" name="platforms" value="windows" style="width:auto"> Windows</span></label>
+              <label><span><input type="checkbox" name="platforms" value="linux" style="width:auto"> Linux</span></label>
+            </fieldset>
+            <p class="hint">Do not include personal details: requests are public.</p>
+            <div><button class="btn primary" type="submit">Send request</button></div>
+          </form>
+          <div id="request-notice" class="notice" role="status" hidden></div>
+        </section>
+        <h2>Requests</h2>
+        <div id="requests" class="list" aria-live="polite"><p class="empty">Loading requests…</p></div>
+      </main>
+      <footer class="site">
+        <p>Rusty lists independent, lightweight alternatives written in Rust. Rusty is not affiliated with, or endorsed by, the makers of the apps it offers alternatives to; their names are their owners' trademarks and are used only to describe what each alternative replaces.</p>
+      </footer>
     </div>
-  </header>
-  <main>
-    <div class="wrap">
-      <h1>Request an app</h1>
-      <p class="lede">Which heavy app should get a lightweight alternative? Requests with enough votes go to the factory, which writes a spec and starts the rewrite once the maintainer accepts it.</p>
-      <form id="request-form" class="stack">
-        <label>An alternative to which app?
-          <input name="alternativeTo" required minlength="2" maxlength="80" placeholder="For example: a chat, notes or music app" autocomplete="off">
-        </label>
-        <label>Why? <span class="hint">What is slow or heavy about it, and what must the alternative keep?</span>
-          <textarea name="why" required minlength="10" maxlength="1000"></textarea>
-        </label>
-        <fieldset class="card">
-          <legend>Platforms you need</legend>
-          <label><span><input type="checkbox" name="platforms" value="macos" style="width:auto"> macOS</span></label>
-          <label><span><input type="checkbox" name="platforms" value="windows" style="width:auto"> Windows</span></label>
-          <label><span><input type="checkbox" name="platforms" value="linux" style="width:auto"> Linux</span></label>
-        </fieldset>
-        <p class="hint">Do not include personal details: requests are public.</p>
-        <div><button class="btn primary" type="submit">Send request</button></div>
-      </form>
-      <div id="request-notice" class="notice" role="status" hidden></div>
-      <h2>Requests</h2>
-      <div id="requests" class="list" aria-live="polite"><p class="empty">Loading requests…</p></div>
-    </div>
-  </main>
-  <footer class="site">
-    <div class="wrap">
-      <p>Rusty lists independent, lightweight alternatives written in Rust. Rusty is not affiliated with, or endorsed by, the makers of the apps it offers alternatives to; their names are their owners' trademarks and are used only to describe what each alternative replaces.</p>
-    </div>
-  </footer>
+  </div>
+  <script type="module" src="/js/shell.js"></script>
   <script type="module" src="/js/requests.js"></script>
 </body>
 </html>

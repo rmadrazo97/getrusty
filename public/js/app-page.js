@@ -1,7 +1,8 @@
 // One catalogue entry: bug reports and feature requests, stored in Firestore `reports/{id}`
 // with kind "bug" or "feature". A scheduled job forwards each one to the factory's tracker.
 import { backend, clean, LIMITS, visitorId } from './backend.js';
-import { creditLine, el, loadCatalog, statusTag } from './catalog.js';
+import { appIcon, creditLine, downloadLabel, el, loadCatalog, statusTag } from './catalog.js';
+import { appStats, detectPlatform, downloadArch, pickPrimaryDownloads } from './logic.js';
 
 const slug = new URLSearchParams(location.search).get('app') ?? '';
 const head = document.getElementById('app-head');
@@ -58,21 +59,116 @@ async function loadReports() {
   );
 }
 
+/** What the browser says about the visitor's OS and chip; the chip hint needs a promise. */
+async function visitorPlatform() {
+  const info = {
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    uaPlatform: navigator.userAgentData?.platform ?? '',
+    architecture: '',
+  };
+  try {
+    const hints = await navigator.userAgentData?.getHighEntropyValues?.(['architecture']);
+    info.architecture = hints?.architecture ?? '';
+  } catch {
+    // No hint: the chip stays unknown and both macOS builds are offered.
+  }
+  return detectPlatform(info);
+}
+
+/** The Get button(s) and the Other platforms menu, which lists every download. */
+function getControls(app, platform) {
+  if (!app.downloads.length) {
+    return el('div', { class: 'get' }, el('button', { class: 'btn', type: 'button', disabled: true }, 'No download yet'));
+  }
+  const menuId = 'other-platforms';
+  const menu = el(
+    'ul',
+    { id: menuId, class: 'menu glass', hidden: true },
+    ...app.downloads.map((d) => el('li', {}, el('a', { href: d.url, rel: 'noopener' }, downloadLabel(d)))),
+  );
+  const toggles = [];
+  let opener = null;
+  const setOpen = (open, from) => {
+    menu.hidden = !open;
+    for (const t of toggles) t.setAttribute('aria-expanded', String(open));
+    if (open) opener = from;
+  };
+  const toggle = (label, cls) => {
+    const b = el('button', { class: cls, type: 'button', 'aria-expanded': 'false', 'aria-controls': menuId }, label);
+    b.addEventListener('click', () => setOpen(menu.hidden, b));
+    toggles.push(b);
+    return b;
+  };
+
+  const primary = pickPrimaryDownloads(app.downloads, platform);
+  let lead;
+  if (primary.length === 1) {
+    lead = [el('a', { class: 'btn primary', href: primary[0].url, rel: 'noopener', 'aria-label': downloadLabel(primary[0]) }, 'Get')];
+  } else if (primary.length > 1) {
+    lead = primary.map((d) => {
+      const arch = downloadArch(d);
+      const text = d.platform === 'macos' && arch ? `Get for ${arch === 'arm64' ? 'Apple Silicon' : 'Intel'}` : downloadLabel(d);
+      return el('a', { class: 'btn primary', href: d.url, rel: 'noopener', 'aria-label': downloadLabel(d) }, text);
+    });
+  } else {
+    lead = [toggle('Get', 'btn primary')];
+  }
+  const other = toggle('Other platforms', 'btn');
+  const wrap = el('div', { class: 'get' }, ...lead, el('div', { class: 'menu-wrap' }, other, menu));
+  wrap.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || menu.hidden) return;
+    event.stopPropagation();
+    setOpen(false);
+    (opener ?? other).focus();
+  });
+  menu.addEventListener('click', (event) => {
+    if (event.target.closest('a')) setOpen(false);
+  });
+  document.addEventListener('click', (event) => {
+    if (!menu.hidden && !wrap.contains(event.target)) setOpen(false);
+  });
+  return wrap;
+}
+
+function statsList(app) {
+  return el(
+    'dl',
+    { class: 'stats' },
+    ...appStats(app).map((s) =>
+      el('div', { class: 'stat' }, el('dt', {}, s.label), el('dd', {}, s.href ? el('a', { href: s.href, rel: 'noopener' }, s.value) : s.value)),
+    ),
+  );
+}
+
 async function main() {
-  const apps = await loadCatalog();
+  const [apps, platform] = await Promise.all([loadCatalog(), visitorPlatform()]);
   const app = apps.find((a) => a.slug === slug);
   if (!app) {
-    head.replaceChildren(el('h1', {}, 'App not found'), el('p', { class: 'lede' }, el('a', { href: '/' }, 'Back to the catalogue')));
-    form.hidden = true;
+    head.replaceChildren(
+      el('section', { class: 'head-panel no-icon glass large' }, el('div', { class: 'head-text' }, el('h1', {}, 'App not found'), el('p', { class: 'lede' }, el('a', { href: '/' }, 'Back to Discover')))),
+    );
+    document.getElementById('feedback').hidden = true;
     document.getElementById('reports-section').hidden = true;
     return;
   }
   document.title = `${app.name} · Rusty`;
   head.replaceChildren(
-    el('div', {}, statusTag(app.status)),
-    el('h1', {}, app.name),
-    el('p', { class: 'lede' }, `Alternative to ${app.alternativeTo}. ${app.summary}`),
-    creditLine(app),
+    el(
+      'section',
+      { class: 'head-panel glass large', 'aria-labelledby': 'app-title' },
+      appIcon(app, 128),
+      el(
+        'div',
+        { class: 'head-text' },
+        el('h1', { id: 'app-title' }, app.name),
+        el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
+        el('div', { class: 'tags' }, statusTag(app.status)),
+        getControls(app, platform),
+      ),
+    ),
+    el('section', { class: 'panel glass', 'aria-label': 'Details' }, statsList(app)),
+    el('section', { class: 'panel glass', 'aria-labelledby': 'about-title' }, el('h2', { id: 'about-title' }, 'About'), el('p', { class: 'description' }, app.summary), creditLine(app)),
   );
   for (const t of tabs) t.addEventListener('click', () => setKind(t.dataset.kind));
   setKind('bug');

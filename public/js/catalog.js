@@ -1,4 +1,5 @@
 // The catalogue is a static file in the repo (public/catalog/apps.json), changed by pull request.
+import { downloadArch, iconFor, PLATFORM_NAMES, STATUS_LABELS } from './logic.js';
 
 export async function loadCatalog() {
   const res = await fetch('/catalog/apps.json', { cache: 'no-cache' });
@@ -22,8 +23,7 @@ export function el(tag, attrs = {}, ...children) {
 }
 
 export function statusTag(status) {
-  const labels = { placeholder: 'Placeholder', requested: 'Requested', planned: 'Planned', beta: 'Beta', stable: 'Stable' };
-  return el('span', { class: `tag ${status === 'placeholder' ? 'placeholder' : ''}` }, labels[status] ?? status);
+  return el('span', { class: `tag${status === 'placeholder' ? ' placeholder' : ''}` }, STATUS_LABELS[status] ?? status);
 }
 
 /** "Based on the ideas of <project> (<license>)", linked; the other app's name only, never its logo. */
@@ -38,43 +38,62 @@ export function creditLine(app) {
   );
 }
 
-const PLATFORM_NAMES = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
-
 /** "Download for macOS (Apple Silicon)" etc.; the macOS chip is worked out from the asset file name. */
 export function downloadLabel(d) {
   const platform = PLATFORM_NAMES[d.platform] ?? d.platform;
-  const file = String(d.url ?? '').split('/').pop().toLowerCase();
   let arch = '';
   if (d.platform === 'macos') {
-    if (/(arm64|aarch64|apple-silicon)/.test(file)) arch = ' (Apple Silicon)';
-    else if (/(x86_64|x64|amd64|intel)/.test(file)) arch = ' (Intel)';
+    const a = downloadArch(d);
+    if (a === 'arm64') arch = ' (Apple Silicon)';
+    else if (a === 'x86_64') arch = ' (Intel)';
   }
   return `Download for ${platform}${arch}`;
 }
 
-function downloadLink(d) {
-  const link = el('a', { class: 'btn primary', href: d.url, rel: 'noopener' });
-  link.textContent = downloadLabel(d);
-  return link;
+/** Rusty's own icon for an entry, at a fixed size so nothing shifts while it loads. */
+export function appIcon(app, size) {
+  return el('img', { class: 'app-icon', src: iconFor(app.slug), alt: '', width: size, height: size, decoding: 'async' });
 }
 
-export function appCard(app) {
-  const download = app.downloads.length
-    ? app.downloads.map(downloadLink)
-    : el('button', { class: 'btn', disabled: true, title: 'Not built yet' }, 'No download yet');
+export function appHref(app) {
+  return `/app.html?app=${encodeURIComponent(app.slug)}`;
+}
+
+/** One tile of the Discover grid; the whole tile is clickable through its heading link. */
+export function appTile(app) {
   return el(
     'article',
-    { class: 'card' },
-    el('div', {}, statusTag(app.status), app.category ? el('span', { class: 'tag' }, app.category) : null),
-    el('h3', {}, app.name),
-    el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
-    el('p', {}, app.summary),
-    creditLine(app),
+    { class: 'tile glass' },
+    appIcon(app, 56),
     el(
       'div',
-      { class: 'actions' },
-      download,
-      el('a', { class: 'btn', href: `/app.html?app=${encodeURIComponent(app.slug)}` }, 'Report a bug or request a feature'),
+      { class: 'tile-body' },
+      el('h3', {}, el('a', { class: 'stretched', href: appHref(app) }, app.name)),
+      el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
+      el('div', { class: 'tags' }, statusTag(app.status), app.category ? el('span', { class: 'tag category' }, app.category) : null),
+    ),
+  );
+}
+
+/** The large card at the top of Discover. */
+export function featuredCard(app) {
+  return el(
+    'article',
+    { class: 'featured-card' },
+    appIcon(app, 96),
+    el(
+      'div',
+      { class: 'featured-body' },
+      el('p', { class: 'eyebrow' }, 'Featured'),
+      el('h2', {}, app.name),
+      el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
+      el('p', { class: 'summary' }, app.summary),
+      el(
+        'div',
+        { class: 'actions' },
+        statusTag(app.status),
+        el('a', { class: 'btn primary', href: appHref(app), 'aria-label': `View ${app.name}` }, 'View'),
+      ),
     ),
   );
 }
