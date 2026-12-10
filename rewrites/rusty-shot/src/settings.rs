@@ -94,11 +94,69 @@ fn example_folder() -> PathBuf {
     }
 }
 
-/// `<platform config dir>/settings.toml`: `~/Library/Application Support/...` on macOS,
-/// `%APPDATA%\...` on Windows and `$XDG_CONFIG_HOME/...` on Linux.
+/// The app's id: its config folder (`app.getrusty.rusty-shot` on macOS) and window app id.
+pub const APP_ID: &str = "rusty-shot";
+
+/// The config folder name used before 0.2.0. Only read to migrate old settings.
+const LEGACY_APP_ID: &str = "explain-and-send-screenshots-alternative";
+
+/// `<platform config dir>/settings.toml`: `~/Library/Application Support/app.getrusty.rusty-shot/`
+/// on macOS, `%APPDATA%\getrusty\rusty-shot\config\` on Windows and
+/// `$XDG_CONFIG_HOME/rusty-shot/` on Linux.
 pub fn config_path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("org", "Rusty", "explain-and-send-screenshots-alternative")
+    directories::ProjectDirs::from("app", "getrusty", APP_ID)
         .map(|d| d.config_dir().join(FILE_NAME))
+}
+
+/// Where versions before 0.2.0 kept `settings.toml`. Only read, never changed.
+pub fn legacy_config_path() -> Option<PathBuf> {
+    directories::ProjectDirs::from("org", "Rusty", LEGACY_APP_ID)
+        .map(|d| d.config_dir().join(FILE_NAME))
+}
+
+/// What [`migrate_settings`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Migration {
+    /// The old settings were copied to the new path.
+    Copied,
+    /// The new path already has settings; nothing was touched.
+    AlreadySet,
+    /// There are no old settings to copy.
+    NothingToCopy,
+}
+
+/// Copies the settings file at `old` to `new` when `new` does not exist yet, creating its
+/// folder. Existing settings at `new` are never overwritten, and `old` is left in place.
+pub fn migrate_settings(old: &Path, new: &Path) -> Result<Migration, String> {
+    use std::io::Write;
+
+    if new.symlink_metadata().is_ok() {
+        return Ok(Migration::AlreadySet);
+    }
+    let bytes = match std::fs::read(old) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Migration::NothingToCopy),
+        Err(e) => return Err(format!("{}: {e}", old.display())),
+    };
+    if let Some(dir) = new.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    // `create_new` refuses to open a file that appeared in the meantime, so nothing is
+    // overwritten even then.
+    let mut file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(new)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Ok(Migration::AlreadySet);
+        }
+        Err(e) => return Err(format!("{}: {e}", new.display())),
+    };
+    file.write_all(&bytes)
+        .map_err(|e| format!("{}: {e}", new.display()))?;
+    Ok(Migration::Copied)
 }
 
 /// Loads settings from `path`. A missing file gives the defaults; a malformed one gives the
@@ -241,6 +299,85 @@ fn parse_key(k: &str) -> Result<HotkeyKey, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migration_copies_old_settings_when_the_new_folder_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join(LEGACY_APP_ID).join(FILE_NAME);
+        let new = dir.path().join(APP_ID).join(FILE_NAME);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "hotkey = \"Alt+F9\"\n").unwrap();
+
+        assert_eq!(migrate_settings(&old, &new), Ok(Migration::Copied));
+        assert_eq!(
+            std::fs::read_to_string(&new).unwrap(),
+            "hotkey = \"Alt+F9\"\n"
+        );
+        // The old folder and file stay where they were.
+        assert_eq!(
+            std::fs::read_to_string(&old).unwrap(),
+            "hotkey = \"Alt+F9\"\n"
+        );
+        assert_eq!(load_from(&new).0.hotkey, "Alt+F9");
+    }
+
+    #[test]
+    fn migration_never_overwrites_existing_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old").join(FILE_NAME);
+        let new = dir.path().join("new").join(FILE_NAME);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::write(&old, "hotkey = \"Alt+F9\"\n").unwrap();
+        std::fs::write(&new, "hotkey = \"Ctrl+Alt+S\"\n").unwrap();
+
+        assert_eq!(migrate_settings(&old, &new), Ok(Migration::AlreadySet));
+        assert_eq!(
+            std::fs::read_to_string(&new).unwrap(),
+            "hotkey = \"Ctrl+Alt+S\"\n"
+        );
+        assert!(old.exists());
+        // A second start changes nothing either.
+        assert_eq!(migrate_settings(&old, &new), Ok(Migration::AlreadySet));
+    }
+
+    #[test]
+    fn migration_without_old_settings_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old").join(FILE_NAME);
+        let new = dir.path().join("new").join(FILE_NAME);
+        assert_eq!(migrate_settings(&old, &new), Ok(Migration::NothingToCopy));
+        assert!(!new.exists());
+        assert!(!new.parent().unwrap().exists());
+    }
+
+    #[test]
+    fn migration_reports_an_unreadable_old_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder where the old file should be cannot be read as a file.
+        let old = dir.path().join("old");
+        std::fs::create_dir_all(&old).unwrap();
+        let new = dir.path().join("new").join(FILE_NAME);
+        let err = migrate_settings(&old, &new).unwrap_err();
+        assert!(err.contains(&old.display().to_string()), "{err}");
+        assert!(!new.exists());
+    }
+
+    #[test]
+    fn config_paths_name_the_new_and_old_folders() {
+        if let Some(p) = config_path() {
+            assert!(p.ends_with(FILE_NAME));
+            assert!(p.to_string_lossy().contains(APP_ID));
+            assert!(!p.to_string_lossy().contains(LEGACY_APP_ID));
+            if cfg!(target_os = "macos") {
+                assert!(p.to_string_lossy().contains("app.getrusty.rusty-shot"));
+            }
+        }
+        if let Some(p) = legacy_config_path() {
+            assert!(p.ends_with(FILE_NAME));
+            assert!(p.to_string_lossy().contains(LEGACY_APP_ID));
+        }
+    }
 
     #[test]
     fn defaults_when_file_is_missing() {

@@ -1,7 +1,7 @@
 //! User-facing texts for platform limits and errors. Pure: chosen from a platform and an error
 //! kind.
 
-pub const APP_NAME: &str = "Explain and Send Screenshots alternative";
+pub const APP_NAME: &str = "Rusty Shot";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {

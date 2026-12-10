@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and packages Explain and Send Screenshots alternative for one Rust target.
+# Builds and packages Rusty Shot for one Rust target.
 # Usage: package.sh <rust-target> <out-dir>   (VERSION from the environment, else Cargo.toml)
 # Writes <slug>-<version>-<platform>.<ext> into <out-dir>. Runs under bash on macOS, Windows
 # (Git Bash) and Linux; needs no network beyond crates.io and no secrets.
@@ -11,8 +11,9 @@ if [ $# -ne 2 ]; then
 fi
 target="$1"
 crate="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-slug="explain-and-send-screenshots-alternative"
-app_name="Explain and Send Screenshots alternative"
+slug="rusty-shot"
+app_name="Rusty Shot"
+bundle_id="app.getrusty.rusty-shot"
 version="${VERSION:-$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -n1)}"
 
 case "$target" in
@@ -46,7 +47,7 @@ case "$platform" in
 <dict>
   <key>CFBundleName</key><string>$app_name</string>
   <key>CFBundleDisplayName</key><string>$app_name</string>
-  <key>CFBundleIdentifier</key><string>org.rusty.$slug</string>
+  <key>CFBundleIdentifier</key><string>$bundle_id</string>
   <key>CFBundleExecutable</key><string>$slug</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>

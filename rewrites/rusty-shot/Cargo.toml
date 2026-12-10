@@ -1,18 +1,18 @@
 [package]
-name = "explain-and-send-screenshots-alternative"
-version = "0.1.0"
+name = "rusty-shot"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
-description = "Explain and Send Screenshots alternative: capture, mark up and send screenshots (native Rust, part of Rusty)"
+description = "Rusty Shot: capture, mark up and send screenshots (native Rust, part of Rusty)"
 publish = false
 
 [lib]
-name = "esa"
+name = "rusty_shot"
 path = "src/lib.rs"
 
 [[bin]]
-name = "explain-and-send-screenshots-alternative"
+name = "rusty-shot"
 path = "src/main.rs"
 
 # The macOS icon helper for scripts/package.sh. Its source is under src/ and its tests run with

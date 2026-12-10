@@ -1,8 +1,8 @@
 //! The `iconset` example (`[[example]]` in `Cargo.toml`): writes Rusty's icon as the PNG sizes
 //! of a macOS `.iconset` folder, for `iconutil`. Usage:
 //! `cargo run --example iconset -- <dir>.iconset`. All of the work is in the library
-//! (`esa::icon`), where it is unit-tested; this file is only its entry point. It lives under
-//! `src/`, with `test = true`, so `cargo test` runs its tests and coverage tools measure it
+//! (`rusty_shot::icon`), where it is unit-tested; this file is only its entry point. It lives
+//! under `src/`, with `test = true`, so `cargo test` runs its tests and coverage tools measure it
 //! (cargo-llvm-cov leaves `examples/` and `tests/` out of its report by default).
 
 use std::ffi::OsString;
@@ -13,7 +13,7 @@ fn main() -> Result<(), String> {
 
 /// Hands the command line to the library.
 fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
-    esa::icon::run_iconset(args)
+    rusty_shot::icon::run_iconset(args)
 }
 
 #[cfg(test)]
