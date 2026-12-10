@@ -1,6 +1,6 @@
-// Discover: a featured card and a grid of tiles, filtered by the sidebar search and ?category=.
-import { appTile, el, featuredCard, loadCatalog } from './catalog.js';
-import { categoriesOf, countLabel, filterApps, pickFeatured } from './logic.js';
+// Discover: a hero (the last beta entry, hidden when there is none) and a grid of tiles, filtered by the sidebar search and ?category=.
+import { appTile, el, heroCard, loadCatalog } from './catalog.js';
+import { categoriesOf, countLabel, filterApps, pickHero } from './logic.js';
 
 const featured = document.getElementById('featured');
 const grid = document.getElementById('catalog');
@@ -38,9 +38,12 @@ function render(apps) {
 
 try {
   const apps = await loadCatalog();
-  const pick = pickFeatured(apps);
-  if (pick) featured.replaceChildren(featuredCard(pick));
-  else featured.replaceChildren(el('p', { class: 'empty' }, 'Nothing here yet.'));
+  const hero = pickHero(apps);
+  if (hero) featured.replaceChildren(heroCard(hero));
+  else {
+    featured.replaceChildren();
+    featured.hidden = true;
+  }
   render(apps);
   search?.addEventListener('input', () => render(apps));
 } catch (e) {

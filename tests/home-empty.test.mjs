@@ -19,11 +19,10 @@ document.body.append(
 await import('../public/js/home.js');
 
 const featured = document.getElementById('featured');
-await until(() => featured.textContent !== '', 'the featured card');
+await until(() => document.getElementById('count').textContent !== '', 'the grid');
 
-test('an empty catalogue says so instead of showing a featured card', () => {
-  assert.equal(featured.querySelector('.featured-card'), null);
-  assert.equal(featured.querySelector('p').className, 'empty');
-  assert.equal(featured.textContent, 'Nothing here yet.');
+test('an empty catalogue has no beta, so the hero is hidden', () => {
+  assert.ok(featured.hidden);
+  assert.equal(featured.children.length, 0);
   assert.equal(document.getElementById('catalog').querySelectorAll('article.tile').length, 0);
 });

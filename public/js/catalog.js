@@ -1,5 +1,5 @@
 // The catalogue is a static file in the repo (public/catalog/apps.json), changed by pull request.
-import { downloadArch, iconFor, PLATFORM_NAMES, STATUS_LABELS } from './logic.js';
+import { downloadArch, iconFor, PLATFORM_NAMES, STATUS_LABELS, tagline, tilePill } from './logic.js';
 
 export async function loadCatalog() {
   const res = await fetch('/catalog/apps.json', { cache: 'no-cache' });
@@ -50,49 +50,53 @@ export function downloadLabel(d) {
   return `Download for ${platform}${arch}`;
 }
 
-/** Rusty's own icon for an entry, at a fixed size so nothing shifts while it loads. */
-export function appIcon(app, size) {
-  return el('img', { class: 'app-icon', src: iconFor(app.slug), alt: '', width: size, height: size, decoding: 'async' });
+/** Rusty's own icon for an entry, at a fixed size so nothing shifts while it loads. `glow` adds the rust glow. */
+export function appIcon(app, size, { glow = false } = {}) {
+  return el('img', { class: `app-icon${glow ? ' glow' : ''}`, src: iconFor(app.slug), alt: '', width: size, height: size, decoding: 'async' });
 }
 
 export function appHref(app) {
   return `/app.html?app=${encodeURIComponent(app.slug)}`;
 }
 
-/** One tile of the Discover grid; the whole tile is clickable through its heading link. */
+/**
+ * One tile of the Discover grid: icon, name, tagline, category, status and a Get/View pill.
+ * The whole tile is clickable through its heading link; the pill only shows what the link does.
+ */
 export function appTile(app) {
+  const pill = tilePill(app);
   return el(
     'article',
     { class: 'tile glass' },
-    appIcon(app, 56),
+    el('div', { class: 'tile-top' }, appIcon(app, 64), el('span', { class: `pill${pill === 'Get' ? ' get' : ''}`, 'aria-hidden': 'true' }, pill)),
     el(
       'div',
       { class: 'tile-body' },
-      el('h3', {}, el('a', { class: 'stretched', href: appHref(app) }, app.name)),
-      el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
-      el('div', { class: 'tags' }, statusTag(app.status), app.category ? el('span', { class: 'tag category' }, app.category) : null),
+      el('h3', {}, el('a', { class: 'stretched', href: appHref(app), 'aria-label': `${app.name}: ${pill}` }, app.name)),
+      el('p', { class: 'tagline' }, tagline(app.summary)),
     ),
+    el('div', { class: 'tags' }, app.category ? el('span', { class: 'tag category' }, app.category) : null, statusTag(app.status)),
   );
 }
 
-/** The large card at the top of Discover. */
-export function featuredCard(app) {
+/** Discover's hero: a large blurred icon as art, the glowing icon, a badge, name, tagline and Get. */
+export function heroCard(app) {
   return el(
     'article',
-    { class: 'featured-card' },
-    appIcon(app, 96),
+    { class: 'hero-card' },
+    el('img', { class: 'hero-art', src: iconFor(app.slug), alt: '', width: 512, height: 512, decoding: 'async', 'aria-hidden': 'true' }),
+    appIcon(app, 128, { glow: true }),
     el(
       'div',
-      { class: 'featured-body' },
+      { class: 'hero-body' },
       el('p', { class: 'eyebrow' }, 'Featured'),
       el('h2', {}, app.name),
-      el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
-      el('p', { class: 'summary' }, app.summary),
+      el('p', { class: 'tagline' }, tagline(app.summary)),
       el(
         'div',
         { class: 'actions' },
-        statusTag(app.status),
-        el('a', { class: 'btn primary', href: appHref(app), 'aria-label': `View ${app.name}` }, 'View'),
+        el('a', { class: 'btn primary get-btn', href: appHref(app), 'aria-label': `Get ${app.name}` }, 'Get'),
+        el('span', { class: 'badge' }, statusTag(app.status)),
       ),
     ),
   );
