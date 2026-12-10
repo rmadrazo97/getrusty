@@ -15,8 +15,11 @@ import {
   iconFor,
   isChromium,
   parseVersion,
-  pickFeatured,
+  pickHero,
   pickPrimaryDownloads,
+  platformLabel,
+  tagline,
+  tilePill,
 } from '../public/js/logic.js';
 
 const read = (rel) => readFile(join(ROOT, rel), 'utf8');
@@ -239,11 +242,54 @@ test('categoriesOf lists unique, non-empty, sorted categories', () => {
   assert.deepEqual(categoriesOf([{ category: 'B' }, { category: '' }, { category: 'A' }, { category: 'B' }, {}]), ['A', 'B']);
 });
 
-test('pickFeatured prefers the first released entry with downloads', () => {
-  assert.equal(pickFeatured(apps).slug, 'patina');
-  assert.equal(pickFeatured([notes, shots]).slug, shots.slug);
-  assert.equal(pickFeatured([notes]).slug, 'example-notes');
-  assert.equal(pickFeatured([]), null);
+// Discover hero and tiles. Fixtures only: nothing here depends on the real catalogue's slugs.
+
+const entry = (slug, status, summary = `${slug} summary.`) => ({ slug, name: slug, status, summary, category: 'Utilities', downloads: [] });
+
+test('pickHero picks the last beta entry in catalogue order', () => {
+  const list = [entry('a', 'beta'), entry('b', 'placeholder'), entry('c', 'beta'), entry('d', 'stable'), entry('e', 'planned')];
+  assert.equal(pickHero(list).slug, 'c');
+  assert.equal(pickHero([entry('x', 'beta')]).slug, 'x');
+  assert.equal(pickHero([entry('x', 'beta'), entry('y', 'beta')]).slug, 'y');
+});
+
+test('pickHero gives no hero when there is no beta entry', () => {
+  assert.equal(pickHero([entry('a', 'placeholder'), entry('b', 'stable'), entry('c', 'requested')]), null);
+  assert.equal(pickHero([]), null);
+  assert.equal(pickHero(undefined), null);
+});
+
+test('tagline is the first sentence of the summary', () => {
+  assert.equal(tagline('A small clipboard manager. It keeps history. v0.1.0 for macOS.'), 'A small clipboard manager.');
+  assert.equal(tagline('Fast! Really fast.'), 'Fast!');
+  assert.equal(tagline('Is it light? Yes.'), 'Is it light?');
+  assert.equal(tagline('Version 0.1.0 is out. More soon.'), 'Version 0.1.0 is out.');
+  assert.equal(tagline('  No full stop at all  '), 'No full stop at all');
+  assert.equal(tagline('One line\n  over two.  Next.'), 'One line over two.');
+  assert.equal(tagline(''), '');
+  assert.equal(tagline(undefined), '');
+  for (const a of apps) assert.ok(a.summary.startsWith(tagline(a.summary)), a.slug);
+});
+
+test('tilePill says Get for betas and View for everything else', () => {
+  assert.equal(tilePill(entry('a', 'beta')), 'Get');
+  for (const status of ['stable', 'placeholder', 'requested', 'planned']) assert.equal(tilePill(entry('a', status)), 'View', status);
+});
+
+test('platformLabel names the detected platform for the line under Get', () => {
+  assert.equal(platformLabel({ os: 'macos', arch: 'arm64' }), 'macOS (Apple Silicon)');
+  assert.equal(platformLabel({ os: 'macos', arch: 'x86_64' }), 'macOS (Intel)');
+  assert.equal(platformLabel({ os: 'macos', arch: null }), 'macOS');
+  assert.equal(platformLabel({ os: 'windows', arch: 'x86_64' }), 'Windows (x64)');
+  assert.equal(platformLabel({ os: 'linux', arch: 'arm64' }), 'Linux (ARM64)');
+  assert.equal(platformLabel({ os: null, arch: null }), null);
+  assert.equal(platformLabel(), null);
+});
+
+test('no page or script renders the catalogue alternativeTo field', async () => {
+  for (const rel of ['public/js/catalog.js', 'public/js/home.js', 'public/js/app-page.js', 'public/js/logic.js', 'public/index.html', 'public/app.html']) {
+    assert.doesNotMatch(await read(rel), /alternativeTo|Alternative to \$\{/, rel);
+  }
 });
 
 // App page stats
@@ -343,4 +389,167 @@ test('the stylesheet ships dark only and honours reduced transparency and motion
   assert.doesNotMatch(css, /@font-face|@import/);
   assert.match(css, /:focus-visible\s*{\s*outline: 2px solid var\(--scale\);\s*outline-offset: 2px;/);
   assert.match(css, /url\("\/brand\/wallpaper\.svg"\)/);
+});
+
+// Design tokens, glass, wallpaper, Discover tiles, app page and phones (GETRUSTY-43, docs/design.md)
+
+const stylesheet = (await read('public/css/styles.css')).replace(/\/\*[\s\S]*?\*\//g, '');
+const rootBody = stylesheet.match(/:root\s*{([^}]*)}/)[1];
+const tokens = Object.fromEntries([...rootBody.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, k, v]) => [k, v.trim()]));
+const components = stylesheet.replace(/:root\s*{[^}]*}/, '');
+const declarations = [...components.matchAll(/([\w-]+)\s*:\s*([^;{}]+);/g)].map(([, prop, value]) => ({ prop, value: value.trim() }));
+
+/** The declarations of the first rule whose selector list is exactly `selector`. */
+function rule(selector) {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const m = new RegExp(`(?:^|})\\s*${esc}\\s*{([^}]*)}`).exec(components);
+  assert.ok(m, `rule ${selector}`);
+  return m[1];
+}
+
+/** The body of an at-rule block such as "@media (max-width: 430px)". */
+function block(prelude) {
+  const start = components.indexOf(prelude);
+  assert.ok(start >= 0, prelude);
+  let depth = 0;
+  for (let i = components.indexOf('{', start); i < components.length; i++) {
+    if (components[i] === '{') depth++;
+    else if (components[i] === '}' && --depth === 0) return components.slice(components.indexOf('{', start) + 1, i);
+  }
+  throw new Error(`unclosed ${prelude}`);
+}
+
+test('component rules hold no raw colours: hex and rgb() live only in :root', () => {
+  assert.doesNotMatch(components, /#[0-9a-f]{3,8}\b/i);
+  assert.doesNotMatch(components, /\b(rgba?|hsla?)\(/i);
+});
+
+test('radii are 8/12/20/999 tokens and every border-radius uses them', () => {
+  assert.equal(tokens['--r-sm'], '8px');
+  assert.equal(tokens['--r-md'], '12px');
+  assert.equal(tokens['--r-lg'], '20px');
+  assert.equal(tokens['--r-pill'], '999px');
+  const radii = declarations.filter((d) => d.prop === 'border-radius');
+  assert.ok(radii.length > 5);
+  for (const d of radii) assert.match(d.value, /^(var\(--r-(sm|md|lg|pill)\)|inherit|0)$/, d.value);
+});
+
+test('spacing is on a 4pt grid of tokens, and padding, margin and gap use only those', () => {
+  const steps = Object.entries(tokens).filter(([k]) => /^--s-\d+$/.test(k));
+  assert.ok(steps.length >= 6);
+  for (const [k, v] of steps) assert.equal(Number.parseInt(v, 10) % 4, 0, k);
+  for (const d of declarations.filter((x) => /^(padding|margin|gap|row-gap|column-gap)(-|$)/.test(x.prop))) {
+    assert.doesNotMatch(d.value, /\d+(\.\d+)?(px|rem|em)\b/, `${d.prop}: ${d.value}`);
+  }
+});
+
+test('shadows are tokens', () => {
+  for (const k of ['--shadow-panel', '--shadow-lift', '--icon-shadow', '--icon-glow', '--glass-shadow']) assert.ok(tokens[k], k);
+  for (const d of declarations.filter((x) => x.prop === 'box-shadow')) assert.match(d.value, /^(none|var\(--[\w-]+\)(,\s*var\(--[\w-]+\))*)$/, d.value);
+});
+
+test('docs/design.md lists every :root custom property', async () => {
+  const doc = await read('docs/design.md');
+  for (const k of Object.keys(tokens)) assert.ok(doc.includes(`\`${k}\``), k);
+});
+
+test('glass: 28px blur at 160% saturation, top inner highlight, gradient border and a solid fallback', () => {
+  assert.equal(tokens['--glass-blur'], 'blur(28px) saturate(160%)');
+  assert.match(tokens['--glass-highlight'], /^inset 0 1px 0 /);
+  assert.match(tokens['--glass-shadow'], /var\(--glass-highlight\)/);
+  assert.match(tokens['--glass-edge'], /^linear-gradient\(135deg,/);
+  const alphas = [...tokens['--glass-edge'].matchAll(/\/ ([\d.]+)\)/g)].map((m) => Number(m[1]));
+  assert.ok(alphas[0] > alphas.at(-1), 'the edge is lighter at the top left');
+  const glass = rule('.glass');
+  assert.match(glass, /background: var\(--glass-fill\);/);
+  assert.match(glass, /-webkit-backdrop-filter: var\(--glass-blur\);/);
+  assert.match(glass, /\bbackdrop-filter: var\(--glass-blur\);/);
+  assert.match(glass, /box-shadow: var\(--glass-shadow\);/);
+  assert.match(block('@supports (mask-composite: exclude)'), /\.glass::before\s*{[^}]*background: var\(--glass-edge\);/);
+  assert.match(block('@supports not ((backdrop-filter: blur(1px))'), /\.glass,\s*\.row\s*{\s*background: var\(--glass-solid\);/);
+});
+
+/** WCAG contrast of two sRGB colours. */
+function contrast(a, b) {
+  const lum = ([r, g, b2]) =>
+    [r, g, b2].map((c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+const hex = (v) => [1, 3, 5].map((i) => Number.parseInt(v.slice(i, i + 2), 16));
+
+test('text on glass meets AA contrast, even over the brightest wallpaper tone', () => {
+  const [r, g, b, alpha] = tokens['--glass-fill'].match(/rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)/).slice(1).map(Number);
+  const under = hex(tokens['--accent']);
+  const glass = [r, g, b].map((c, i) => c * alpha + under[i] * (1 - alpha));
+  assert.ok(contrast(hex(tokens['--text']), glass) >= 4.5, 'text');
+  assert.equal(tokens['--muted'], 'var(--scale)');
+  assert.ok(contrast(hex(tokens['--scale']), glass) >= 4.5, 'muted');
+});
+
+test('the page shows the wallpaper under a vignette, with a scrim behind text and no flat darkening', () => {
+  const wallpaper = rule('body::before');
+  assert.match(wallpaper, /url\("\/brand\/wallpaper\.svg"\)/);
+  assert.doesNotMatch(wallpaper, /gradient/);
+  assert.match(rule('body::after'), /background: var\(--vignette\);/);
+  assert.match(tokens['--vignette'], /^radial-gradient\(/);
+  assert.match(components, /main > h1,\s*main > h2,\s*main > \.lede,\s*\.section-head,\s*footer\.site p\s*{\s*background: var\(--scrim\);/);
+  assert.doesNotMatch(components, /linear-gradient\(180deg/);
+});
+
+test('the wallpaper is steel plate with 3 turbulence octaves or fewer and no stretched (streaky) noise', async () => {
+  const svg = await read('public/brand/wallpaper.svg');
+  const turbulence = [...svg.matchAll(/<feTurbulence\b[^>]*>/g)].map((m) => m[0]);
+  assert.ok(turbulence.length >= 4);
+  for (const t of turbulence) {
+    const octaves = Number(t.match(/numOctaves="(\d+)"/)?.[1] ?? 1);
+    assert.ok(octaves <= 3, t);
+    const [fx, fy = fx] = t.match(/baseFrequency="([^"]+)"/)[1].trim().split(/\s+/).map(Number);
+    assert.ok(Math.max(fx, fy) / Math.min(fx, fy) <= 1.5, `stretched noise draws streaks: ${t}`);
+  }
+  assert.doesNotMatch(svg, /streak/i);
+  assert.match(svg, /id="pits"/);
+  assert.match(svg, /id="flecks"/);
+  assert.match(svg, /id="rivets"/);
+});
+
+test('tiles: auto-fill 260px grid, equal heights, 64px icon, 2-line tagline and a 2px lift off under reduced motion', () => {
+  const tiles = rule('.tiles');
+  assert.match(tiles, /grid-template-columns: repeat\(auto-fill, minmax\(260px, 1fr\)\);/);
+  assert.match(tiles, /grid-auto-rows: 1fr;/);
+  assert.match(rule('.tile .app-icon'), /width: 64px; height: 64px;/);
+  const clamp = rule('.tile .tagline');
+  assert.match(clamp, /-webkit-line-clamp: 2;/);
+  assert.match(clamp, /\bline-clamp: 2;/);
+  assert.match(rule('.tile'), /transform var\(--lift\)/);
+  assert.equal(tokens['--lift'], '150ms ease');
+  assert.match(rule('.tile:hover,\n.tile:focus-within'), /transform: translateY\(-2px\);/);
+  assert.match(block('@media (prefers-reduced-motion: reduce)'), /\.tile:hover,\s*\.tile:focus-within\s*{\s*transform: none;/);
+  assert.equal(tokens['--measure'], '65ch');
+  assert.match(rule('.tile-body'), /max-width: var\(--measure\);/);
+  assert.match(rule('.hero-body'), /max-width: var\(--measure\);/);
+});
+
+test('app page: 128px glowing icon, name at 40px/700, stat values at 20px/600', () => {
+  assert.match(rule('.head-panel .app-icon'), /width: 128px; height: 128px;/);
+  assert.match(rule('.app-icon.glow'), /filter: var\(--icon-glow\);/);
+  const name = rule('.head-text h1');
+  assert.match(name, /font-size: 40px;/);
+  assert.match(name, /font-weight: 700;/);
+  const stat = rule('.stat dd');
+  assert.match(stat, /font-size: 20px;/);
+  assert.match(stat, /font-weight: 600;/);
+});
+
+test('phones: full-width Get, one column of tiles, nothing wider than the screen, 44px targets', () => {
+  const phone = block('@media (max-width: 430px)');
+  assert.match(phone, /\.tiles, \.grid\s*{\s*grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(phone, /\.get-btn,[^{]*{\s*width: 100%;/);
+  assert.match(rule('body'), /overflow-x: clip;/);
+  assert.equal(tokens['--target'], '44px');
+  for (const sel of ['.btn', '.nav-item', '.brand', '.skip-link', '.menu a', 'input, textarea, select']) assert.match(rule(sel), /min-height: var\(--target\);/, sel);
+  assert.match(rule('.menu-btn'), /width: var\(--target\);\s*height: var\(--target\);/);
 });
