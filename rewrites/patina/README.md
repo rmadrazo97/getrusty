@@ -36,6 +36,16 @@ Unzip `patina-<version>-windows-x86_64.zip` and run `patina.exe`. The icon appea
 
 ### Linux
 
+On Debian, Ubuntu and their relatives, install the `.deb` with apt:
+
+```sh
+sudo apt install ./patina-<version>-linux-x86_64.deb
+```
+
+Patina then appears in your desktop's app menu with its icon. apt also installs the runtime libraries it needs (GTK 3, Ayatana AppIndicator and libxdo). To remove it: `sudo apt remove patina`.
+
+On other distributions, use the `.tar.gz`:
+
 ```sh
 tar -xzf patina-<version>-linux-x86_64.tar.gz
 cd patina-<version>-linux-x86_64
@@ -44,7 +54,7 @@ install -Dm644 patina.desktop ~/.local/share/applications/patina.desktop
 install -Dm644 patina.png ~/.local/share/icons/hicolor/256x256/apps/patina.png
 ```
 
-Make sure `~/.local/bin` is on your `PATH`. The app needs the GTK 3 and Ayatana AppIndicator runtime libraries (on Debian or Ubuntu: `sudo apt install libgtk-3-0 libayatana-appindicator3-1 libxdo3`). The global hotkey works on X11 only; on Wayland, open the popup from the tray icon.
+Make sure `~/.local/bin` is on your `PATH`, and install the GTK 3, Ayatana AppIndicator and libxdo runtime libraries with your package manager. The global hotkey works on X11 only; on Wayland, open the popup from the tray icon.
 
 In Wayland sessions the app runs through XWayland (it is built for X11 only), because on native Wayland an app cannot hide, centre or keep its popup on top. GNOME needs the AppIndicator extension to show tray icons.
 
@@ -107,7 +117,7 @@ To build a release asset like the release workflow does:
 VERSION=0.2.0 bash scripts/package.sh x86_64-unknown-linux-gnu /tmp/out
 ```
 
-Targets: `x86_64-unknown-linux-gnu` (`.tar.gz`), `aarch64-apple-darwin` and `x86_64-apple-darwin` (zipped `.app`), `x86_64-pc-windows-msvc` (`.zip`). Assets are named `patina-<version>-<platform>.<ext>`.
+Targets: `x86_64-unknown-linux-gnu` (`.tar.gz`, and a `.deb` when `dpkg-deb` is installed), `aarch64-apple-darwin` and `x86_64-apple-darwin` (zipped `.app`), `x86_64-pc-windows-msvc` (`.zip`). Assets are named `patina-<version>-<platform>.<ext>`.
 
 ## Licence
 
