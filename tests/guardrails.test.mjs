@@ -23,8 +23,20 @@ test('the catalogue follows the product rules', () => {
   assert.deepEqual(checkCatalog(catalog), []);
 });
 
+test('the catalogue lists exactly Patina and Rusty Shot, with no placeholder entry', () => {
+  assert.deepEqual(catalog.apps.map((a) => a.name), ['Patina', 'Rusty Shot']);
+  assert.equal(catalog.apps.some((a) => a.status === 'placeholder' || /example/i.test(a.name)), false);
+});
+
 test('the repo has no banned phrase, no "alternative" framing on the site and no outside images', async () => {
   assert.deepEqual(await checkTree(), []);
+});
+
+test('the site never says "<app> in Rust" for the apps in the real catalogue', async () => {
+  const names = catalog.apps.map((a) => a.name);
+  assert.ok(names.length > 0);
+  assert.deepEqual(await checkTree(names), []);
+  for (const app of catalog.apps) assert.ok(!checkCatalog({ version: 1, apps: [app] }).some((p) => p.includes('in Rust')), app.slug);
 });
 
 test('an entry with an alternativeTo field is refused', () => {
@@ -48,9 +60,14 @@ test('an original app with its own name passes rule 1', () => {
   assert.deepEqual(checkCatalog({ version: 1, apps: [app] }), []);
 });
 
-test('the example placeholder entry passes the product rules', () => {
-  const example = catalog.apps.find((a) => a.status === 'placeholder');
-  assert.ok(example);
+test('a placeholder fixture that says so passes the product rules', () => {
+  const example = {
+    ...valid,
+    slug: 'example-notes',
+    name: 'Example: Notes',
+    category: 'Productivity',
+    summary: 'Placeholder entry showing how a listing will look. Nothing has been built yet: there is no download.',
+  };
   assert.deepEqual(checkCatalog({ version: 1, apps: [example] }), []);
 });
 
@@ -122,6 +139,44 @@ test('a tree with an outside image, the banned phrase, "<app> in Rust" or an "al
     assert.ok(problems.some((p) => p.startsWith('public/logo.png: images belong in public/brand/')));
     assert.ok(problems.some((p) => p.startsWith('public/index.html: says "<app> in Rust"')));
     assert.ok(problems.some((p) => p.startsWith('notes.md: uses a banned phrase')));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a public .js file with visible "alternative to X" or "X alternative" text is refused', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'rusty-guardrails-js-'));
+  try {
+    await mkdir(join(root, 'public/js'), { recursive: true });
+    await writeFile(join(root, 'public/js/home.js'), "el('p', {}, 'A light alternative to Bigchat.');\n");
+    await writeFile(join(root, 'public/js/tile.mjs'), "export const title = 'The Bigchat alternative';\n");
+    const problems = await checkTree([], root);
+    assert.deepEqual(problems.sort(), [
+      'public/js/home.js: presents an app as an alternative (rule 1)',
+      'public/js/tile.mjs: presents an app as an alternative (rule 1)',
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('the alternativeTo field name and the slug redirect map are not flagged', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'rusty-guardrails-js-'));
+  try {
+    await mkdir(join(root, 'public/js'), { recursive: true });
+    await writeFile(
+      join(root, 'public/js/requests.js'),
+      "const alternativeTo = clean(data.get('alternativeTo'), LIMITS.alternativeTo);\nel('h3', {}, `Request: ${r.alternativeTo}`);\n",
+    );
+    await writeFile(
+      join(root, 'public/js/redirects.js'),
+      "export const SLUG_REDIRECTS = Object.freeze({\n  'bigchat-alternative': 'chatterbox',\n  'alternative-to-notes': 'jotter',\n});\n",
+    );
+    await writeFile(join(root, 'public/requests.html'), '<input name="alternativeTo" required>');
+    assert.deepEqual(await checkTree([], root), []);
+    // Outside the map, the same words in that file are still caught.
+    await writeFile(join(root, 'public/js/redirects.js'), "// The Bigchat alternative moved.\nexport const SLUG_REDIRECTS = Object.freeze({});\n");
+    assert.deepEqual(await checkTree([], root), ['public/js/redirects.js: presents an app as an alternative (rule 1)']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
