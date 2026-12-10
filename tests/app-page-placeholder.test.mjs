@@ -3,13 +3,15 @@
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { test } from 'node:test';
-import { installDom, until } from './helpers/fake-dom.mjs';
+import { catalogResponse, installDom, until } from './helpers/fake-dom.mjs';
 import { appPageDom, hostingFetch } from './helpers/app-page-dom.mjs';
 
 register('./helpers/firebase-hooks.mjs', import.meta.url);
 await import('./helpers/fake-firebase.mjs');
 
-const { document } = installDom({ search: '?app=example-notes', userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' });
+// An entry without downloads, picked by what it has, not by its slug.
+const app = (await (await catalogResponse()).json()).apps.find((a) => a.downloads.length === 0);
+const { document } = installDom({ search: `?app=${app.slug}`, userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' });
 globalThis.fetch = hostingFetch;
 appPageDom(document);
 await import('../public/js/app-page.js');

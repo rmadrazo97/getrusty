@@ -109,10 +109,31 @@ export function categoriesOf(apps) {
   return [...set].sort((x, y) => x.localeCompare(y));
 }
 
-/** The first released entry (beta or stable, with downloads), else the first entry, else null. */
-export function pickFeatured(apps) {
-  const list = apps ?? [];
-  return list.find((a) => ['beta', 'stable'].includes(a.status) && a.downloads?.length) ?? list[0] ?? null;
+/** Discover's hero: the last `beta` entry in catalogue order, else null (no hero). */
+export function pickHero(apps) {
+  const betas = (apps ?? []).filter((a) => a?.status === 'beta');
+  return betas.at(-1) ?? null;
+}
+
+/** A tile's tagline: the first sentence of the summary (up to the first . ! or ? followed by a space or the end). */
+export function tagline(summary) {
+  const text = String(summary ?? '').trim().replace(/\s+/g, ' ');
+  const m = /^.*?[.!?](?=\s|$)/.exec(text);
+  return m ? m[0] : text;
+}
+
+/** The pill on a Discover tile: "Get" for a beta, "View" for anything else. */
+export function tilePill(app) {
+  return app?.status === 'beta' ? 'Get' : 'View';
+}
+
+/** The visitor's platform as shown under Get: "macOS (Apple Silicon)", "Windows (x64)", or null when unknown. */
+export function platformLabel({ os = null, arch = null } = {}) {
+  if (!os) return null;
+  const name = PLATFORM_NAMES[os] ?? os;
+  if (!arch) return name;
+  const chip = os === 'macos' ? (arch === 'arm64' ? 'Apple Silicon' : 'Intel') : arch === 'arm64' ? 'ARM64' : 'x64';
+  return `${name} (${chip})`;
 }
 
 /**

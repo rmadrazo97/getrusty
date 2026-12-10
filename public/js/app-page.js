@@ -2,7 +2,7 @@
 // with kind "bug" or "feature". A scheduled job forwards each one to the factory's tracker.
 import { backend, clean, LIMITS, visitorId } from './backend.js';
 import { appIcon, creditLine, downloadLabel, el, loadCatalog, statusTag } from './catalog.js';
-import { appStats, detectPlatform, downloadArch, pickPrimaryDownloads } from './logic.js';
+import { appStats, detectPlatform, downloadArch, pickPrimaryDownloads, platformLabel } from './logic.js';
 import { redirectFor } from './redirects.js';
 
 const slug = new URLSearchParams(location.search).get('app') ?? '';
@@ -77,15 +77,21 @@ async function visitorPlatform() {
   return detectPlatform(info);
 }
 
-/** The Get button(s) and the Other platforms menu, which lists every download. */
+/** The line under Get: the platform the browser reported, or that it reported none. */
+function detectedLine(platform) {
+  const label = platformLabel(platform);
+  return el('p', { class: 'detected' }, label ? `Detected: ${label}` : 'Platform not detected');
+}
+
+/** The Get button(s), the detected platform under them, and the Other platforms menu, which lists every download. */
 function getControls(app, platform) {
   if (!app.downloads.length) {
-    return el('div', { class: 'get' }, el('button', { class: 'btn', type: 'button', disabled: true }, 'No download yet'));
+    return el('div', { class: 'get' }, el('div', { class: 'get-lead' }, el('button', { class: 'btn get-btn', type: 'button', disabled: true }, 'No download yet')));
   }
   const menuId = 'other-platforms';
   const menu = el(
     'ul',
-    { id: menuId, class: 'menu glass', hidden: true },
+    { id: menuId, class: 'menu glass small', hidden: true },
     ...app.downloads.map((d) => el('li', {}, el('a', { href: d.url, rel: 'noopener' }, downloadLabel(d)))),
   );
   const toggles = [];
@@ -105,18 +111,23 @@ function getControls(app, platform) {
   const primary = pickPrimaryDownloads(app.downloads, platform);
   let lead;
   if (primary.length === 1) {
-    lead = [el('a', { class: 'btn primary', href: primary[0].url, rel: 'noopener', 'aria-label': downloadLabel(primary[0]) }, 'Get')];
+    lead = [el('a', { class: 'btn primary get-btn', href: primary[0].url, rel: 'noopener', 'aria-label': downloadLabel(primary[0]) }, 'Get')];
   } else if (primary.length > 1) {
     lead = primary.map((d) => {
       const arch = downloadArch(d);
       const text = d.platform === 'macos' && arch ? `Get for ${arch === 'arm64' ? 'Apple Silicon' : 'Intel'}` : downloadLabel(d);
-      return el('a', { class: 'btn primary', href: d.url, rel: 'noopener', 'aria-label': downloadLabel(d) }, text);
+      return el('a', { class: 'btn primary get-btn', href: d.url, rel: 'noopener', 'aria-label': downloadLabel(d) }, text);
     });
   } else {
-    lead = [toggle('Get', 'btn primary')];
+    lead = [toggle('Get', 'btn primary get-btn')];
   }
-  const other = toggle('Other platforms', 'btn');
-  const wrap = el('div', { class: 'get' }, ...lead, el('div', { class: 'menu-wrap' }, other, menu));
+  const other = toggle('Other platforms', 'btn small');
+  const wrap = el(
+    'div',
+    { class: 'get' },
+    el('div', { class: 'get-lead' }, el('div', { class: 'get-buttons' }, ...lead), detectedLine(platform)),
+    el('div', { class: 'menu-wrap' }, other, menu),
+  );
   wrap.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || menu.hidden) return;
     event.stopPropagation();
@@ -158,7 +169,7 @@ async function main() {
     el(
       'section',
       { class: 'head-panel glass large', 'aria-labelledby': 'app-title' },
-      appIcon(app, 128),
+      appIcon(app, 128, { glow: true }),
       el(
         'div',
         { class: 'head-text' },

@@ -3,11 +3,17 @@
 // loading and sending reports end in their error notices.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { iconFor } from '../public/js/logic.js';
 import { build, catalogResponse, installDom, until } from './helpers/fake-dom.mjs';
+
+// A beta entry with one Intel macOS build, picked by what it has, not by its slug.
+const app = (await (await catalogResponse()).json()).apps.find(
+  (a) => a.status === 'beta' && a.downloads.filter((d) => d.platform === 'macos' && /x86_64/.test(d.url)).length === 1,
+);
 
 // An Intel Mac without a chip hint in the user agent: the hint says x86, so one macOS build leads.
 const { document } = installDom({
-  search: '?app=patina',
+  search: `?app=${app.slug}`,
   userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
   architecture: 'x86',
 });
@@ -35,7 +41,6 @@ document.body.append(
     ['section', { id: 'reports-section' }, ['div', { id: 'reports' }]],
   ]),
 );
-const app = (await (await catalogResponse()).json()).apps.find((a) => a.slug === 'patina');
 await import('../public/js/app-page.js');
 
 const head = document.getElementById('app-head');
@@ -44,12 +49,25 @@ const notice = document.getElementById('report-notice');
 const reports = document.getElementById('reports');
 await until(() => reports.textContent.startsWith('Could not load reports'), 'the reports list');
 
-test('the head panel names the app and its status, with no alternativeTo line', () => {
+test('the head panel shows the glowing 128px icon, the name and the status, and no alternativeTo', () => {
   assert.equal(head.querySelector('h1').textContent, app.name);
+  const icon = head.querySelector('img.app-icon');
+  assert.equal(icon.getAttribute('src'), iconFor(app.slug));
+  assert.equal(icon.getAttribute('width'), '128');
+  assert.ok(icon.classList.contains('glow'));
+  assert.equal(head.querySelector('.tags .tag').textContent, 'Beta');
   assert.equal(head.querySelector('.alt'), null);
   assert.doesNotMatch(head.textContent, /alternative/i);
-  assert.equal(head.querySelector('img.app-icon').getAttribute('src'), '/brand/icons/patina.svg');
   assert.equal(document.title, `${app.name} · Rusty`);
+});
+
+test('the detected platform shows under Get, and Other platforms is a small glass menu', () => {
+  const lead = head.querySelector('.get .get-lead');
+  assert.equal(lead.querySelector('a.btn.primary').textContent, 'Get');
+  assert.equal(lead.querySelector('p.detected').textContent, 'Detected: macOS (Intel)');
+  const menu = document.getElementById('other-platforms');
+  assert.ok(menu.classList.contains('glass'));
+  assert.ok(menu.classList.contains('small'));
 });
 
 test('Get points at the build for this machine and Other platforms lists every download', async () => {
