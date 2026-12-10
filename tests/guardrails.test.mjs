@@ -82,3 +82,13 @@ test('the banned phrase is caught in its spellings', () => {
   }
   assert.ok(!BANNED_PHRASE.test('a store of apps'));
 });
+
+test('an entry that is not an object, has bad platforms, no download list or a bad source is refused', () => {
+  assert.deepEqual(checkCatalog({ version: 1, apps: [null] }), ['apps[0]: not an object']);
+  const platforms = checkCatalog({ version: 1, apps: [{ ...valid, platforms: ['amiga'] }] });
+  assert.ok(platforms.some((p) => p.includes('platforms must be a list')));
+  const noList = checkCatalog({ version: 1, apps: [{ ...valid, downloads: 'none' }] });
+  assert.ok(noList.some((p) => p.includes('downloads must be a list')));
+  const source = checkCatalog({ version: 1, apps: [{ ...valid, source: 'https://example.com/x' }] });
+  assert.ok(source.some((p) => p.includes('source is null or a https://github.com/ URL')));
+});
