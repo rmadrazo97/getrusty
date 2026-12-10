@@ -32,7 +32,14 @@ Auto-paste needs Accessibility permission: open System Settings, Privacy & Secur
 
 ### Windows
 
-Unzip `patina-<version>-windows-x86_64.zip` and run `patina.exe`. The icon appears in the notification area (it may be under the ^ arrow). SmartScreen may warn about an unknown publisher the first time: choose More info, then Run anyway.
+1. Download `patina-<version>-windows-x86_64-setup.exe` and run it. It installs for your user only, so it needs no administrator rights; the files go to `%LOCALAPPDATA%\Programs\Patina`.
+2. The installer is not signed, so SmartScreen may warn about an unknown publisher: choose More info, then Run anyway.
+3. Leave **Launch Patina** ticked on the last page to start it right away. Later, open it from the Start menu (**Patina**, with the clipboard icon).
+4. The icon appears in the notification area (it may be under the ^ arrow).
+
+To uninstall, quit Patina from its tray menu, then use Settings, Apps, Installed apps, **Patina**, Uninstall (or Add or remove programs). Your history and settings are left in place; see below to delete them.
+
+If you prefer not to install, unzip `patina-<version>-windows-x86_64.zip` instead and run `patina.exe` from wherever you put it.
 
 ### Linux
 
@@ -117,7 +124,7 @@ To build a release asset like the release workflow does:
 VERSION=0.2.0 bash scripts/package.sh x86_64-unknown-linux-gnu /tmp/out
 ```
 
-Targets: `x86_64-unknown-linux-gnu` (`.tar.gz`, and a `.deb` when `dpkg-deb` is installed), `aarch64-apple-darwin` and `x86_64-apple-darwin` (zipped `.app`), `x86_64-pc-windows-msvc` (`.zip`). Assets are named `patina-<version>-<platform>.<ext>`.
+Targets: `x86_64-unknown-linux-gnu` (`.tar.gz`, and a `.deb` when `dpkg-deb` is installed), `aarch64-apple-darwin` and `x86_64-apple-darwin` (zipped `.app`), `x86_64-pc-windows-msvc` (`.zip`, plus `-setup.exe` when Inno Setup 6.3 or later is installed: `iscc` on `PATH`, `ISCC` set to its path, or the default install folder; without it the script prints a warning and writes only the zip). The installer is defined in `scripts/installer.iss`. Assets are named `patina-<version>-<platform>.<ext>`.
 
 ## Licence
 

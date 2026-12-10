@@ -20,6 +20,7 @@ fn command(args: &[String]) -> Option<ExitCode> {
     match args.first().map(String::as_str) {
         // Used by scripts/package.sh.
         Some("--write-icon") => Some(write_icon(&args[1..])),
+        Some("--write-ico") => Some(write_ico(&args[1..])),
         Some("--version") => {
             println!("{}", patina::name_and_version());
             Some(ExitCode::SUCCESS)
@@ -55,9 +56,29 @@ fn write_icon(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `--write-ico <path.ico>`: write Rusty's icon as a Windows .ico (every size) and exit.
+fn write_ico(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("usage: patina --write-ico <path.ico>");
+        return ExitCode::from(2);
+    };
+    let bytes = match patina::icon::ico() {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            eprintln!("patina: cannot encode icon: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(e) = std::fs::write(path, bytes) {
+        eprintln!("patina: cannot write {path}: {e}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{command, write_icon};
+    use super::{command, write_ico, write_icon};
     use std::process::ExitCode;
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -76,6 +97,7 @@ mod tests {
     fn version_and_write_icon_run_before_the_app() {
         assert_eq!(command(&args(&["--version"])), Some(ExitCode::SUCCESS));
         assert_eq!(command(&args(&["--write-icon"])), Some(ExitCode::from(2)));
+        assert_eq!(command(&args(&["--write-ico"])), Some(ExitCode::from(2)));
         assert_eq!(command(&args(&[])), None);
         assert_eq!(command(&args(&["--other"])), None);
     }
@@ -110,6 +132,24 @@ mod tests {
         let path = dir.join("no-such-folder").join("icon.png");
         let code = write_icon(&args(&[path.to_str().unwrap(), "16"]));
         assert_eq!(code, ExitCode::FAILURE);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_ico_writes_an_icon_file() {
+        let dir = temp_dir("ico");
+        let path = dir.join("patina.ico");
+        assert_eq!(
+            write_ico(&args(&[path.to_str().unwrap()])),
+            ExitCode::SUCCESS
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[..4], &[0, 0, 1, 0]);
+        let missing = dir.join("no-such-folder").join("patina.ico");
+        assert_eq!(
+            write_ico(&args(&[missing.to_str().unwrap()])),
+            ExitCode::FAILURE
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
