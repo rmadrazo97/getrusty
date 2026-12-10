@@ -52,6 +52,11 @@ fn menu(hotkey_unavailable: bool) -> Result<Menu, String> {
     Ok(menu)
 }
 
+/// The tray icon's tooltip: the app's name.
+fn tooltip() -> &'static str {
+    APP_NAME
+}
+
 /// Builds the tray icon with Rusty's icon. On macOS and Windows, call on the main thread after
 /// the event loop started.
 pub fn build(hotkey_unavailable: bool) -> Result<TrayIcon, String> {
@@ -59,7 +64,7 @@ pub fn build(hotkey_unavailable: bool) -> Result<TrayIcon, String> {
     let icon = Icon::from_rgba(crate::icon::rgba(SIZE), SIZE, SIZE).map_err(|e| e.to_string())?;
     TrayIconBuilder::new()
         .with_menu(Box::new(menu(hotkey_unavailable)?))
-        .with_tooltip(APP_NAME)
+        .with_tooltip(tooltip())
         .with_icon(icon)
         .build()
         .map_err(|e| e.to_string())
@@ -112,6 +117,11 @@ mod tests {
             e.iter()
                 .all(|e| !matches!(e, Entry::Item { enabled: false, .. }))
         );
+    }
+
+    #[test]
+    fn tooltip_names_the_app() {
+        assert_eq!(tooltip(), "Rusty Shot");
     }
 
     #[test]
