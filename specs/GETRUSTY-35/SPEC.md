@@ -1,6 +1,6 @@
 # Redesign the Rusty site as a dark liquid-glass app catalogue on a rust wallpaper
 
-One line: every public page moves into one dark glass sidebar shell over a Rusty-made rust wallpaper, with a Discover page (featured card, tiles, search), an app page with an OS-aware Get button, and pure, tested helper functions; intake (forms, votes, rules) is untouched.
+One line (the checkout already carries most of this, so the build step checks it and closes any gaps): every public page moves into one dark glass sidebar shell over a Rusty-made rust wallpaper, with a Discover page (featured card, tiles, search), an app page with an OS-aware Get button, and pure, tested helper functions; intake (forms, votes, rules) is untouched.
 
 ## Goal
 
@@ -8,13 +8,18 @@ Visitors should get a calm, native-feeling desktop app catalogue: a sidebar, a f
 
 ## Today
 
-- Five pages, each with a copied header, nav and footer: `public/index.html` (catalogue grid), `public/app.html?app=<slug>` (bug and feature forms), `public/requests.html` (request form and votes), `public/about.html` (How it works, no script), `public/404.html` (bare, no header, no footer).
-- The banner on each page still says nothing has been built, which is wrong: `public/catalog/apps.json` holds two `beta` entries with downloads (`maccy-alternative`, `explain-and-send-screenshots-alternative`) and one `placeholder` (`example-notes`).
-- `public/css/styles.css` has a light theme and a dark theme chosen by `prefers-color-scheme`; system fonts; no glass, no wallpaper.
-- `public/js/catalog.js` holds `loadCatalog`, the DOM helper `el`, `statusTag`, `creditLine`, `downloadLabel` (macOS chip from the file name) and `appCard`. `public/js/home.js` renders every entry as a card with every download link. `public/js/app-page.js` renders the entry head and the report form; `public/js/requests.js` the request form and votes; `public/js/backend.js` holds the form `LIMITS`.
-- `public/brand/` holds only `rusty.svg`; `public/favicon.svg` sits beside it.
-- `scripts/guardrails.mjs` (tested by `tests/guardrails.test.mjs`) refuses images outside `public/brand/`, the banned marketplace phrase anywhere in the repo, and "<app> in Rust" in `public/`. `tests/catalog.test.mjs` tests the catalogue and `downloadLabel`.
+This checkout (`main`, commit `f60fe3b`) already contains most of the redesign that an earlier version of this spec describes. I read the code but could not run it: this step has no shell, so `npm test` was not run here.
+
+- All five pages (`public/index.html`, `public/app.html`, `public/requests.html`, `public/about.html`, `public/404.html`) carry the glass sidebar (`<aside id="sidebar" class="sidebar glass large">`), the menu button (`aria-label="Open menu"`, `aria-expanded`, `aria-controls="site-menu"`), static category links (Productivity, Utilities), the new beta banner, the footer disclaimer and `/js/shell.js`. Only `index.html` has the search field.
+- `public/js/shell.js` wires the menu (toggle, Escape returns focus, closing on a link, reset at 800px and up) and, on Chromium without reduced transparency, adds the `rusty-refract` SVG filter and the `refract` class.
+- `public/js/logic.js` exports `iconFor`, `ICON_SLUGS`, `FALLBACK_ICON`, `detectPlatform`, `downloadArch`, `pickPrimaryDownloads`, `parseVersion`, `appVersion`, `filterApps`, `categoriesOf`, `pickFeatured`, `appStats`, `isChromium` and `countLabel`, with no DOM use.
+- `public/css/styles.css` sets `color-scheme: dark`, has the glass variables with `backdrop-filter` and a solid fallback under `@supports not`, the `.refract .glass.large` rule, and `prefers-reduced-transparency` and `prefers-reduced-motion` blocks.
+- `public/brand/` holds `rusty.svg`, `wallpaper.svg` and `icons/` (`maccy-alternative.svg`, `explain-and-send-screenshots-alternative.svg`, `fallback.svg`).
+- Tests are in place: `tests/site.test.mjs` (shell markup, categories, artwork, every logic function, the six stats, intake fields and limits, textContent only, no dependencies, dark-only CSS), `tests/shell.test.mjs` (menu keyboard behaviour, refraction), `tests/home*.test.mjs` (featured card, tiles, search, category, error), `tests/app-page*.test.mjs` (Get button, Other platforms, stats, placeholder, unknown slug, forms), and the existing `tests/guardrails.test.mjs`, `tests/requests*.test.mjs`, `tests/catalog.test.mjs`.
 - `package.json` has no dependencies and no build script; `npm test` runs `node --test tests/*.test.mjs`.
+- `public/catalog/apps.json` holds two `beta` entries with downloads (`maccy-alternative`, `explain-and-send-screenshots-alternative`) and one `placeholder` (`example-notes`).
+
+So the build step's job is to check the code against this spec, fix any gap it finds, and leave everything that already matches alone. It should not start again from scratch.
 
 ## Change
 
@@ -86,6 +91,7 @@ Visitors should get a calm, native-feeling desktop app catalogue: a sidebar, a f
 
 ## Decisions
 
+- The checkout already implements most of this spec, so the build step works as a check-and-fix pass: it confirms each part below against the code and the tests, fixes only what differs, and leaves matching code alone. Rewriting it from scratch would put working behaviour at risk for no gain.
 - Pure logic goes in a new `public/js/logic.js` with no DOM use, so Node tests can import it without a browser (as `tests/catalog.test.mjs` already imports `catalog.js`).
 - Sidebar categories are static HTML checked by a test rather than injected at runtime, to keep the layout from shifting.
 - The Get button and the Other platforms menu together list every download; the menu always lists all of them (including the primary), so the criterion is met by the menu alone.
@@ -119,7 +125,7 @@ Visitors should get a calm, native-feeling desktop app catalogue: a sidebar, a f
 
 ## Tests
 
-New `tests/site.test.mjs` (Node test runner, no dependencies), plus the existing suites:
+These suites already exist: `tests/site.test.mjs`, `tests/shell.test.mjs`, `tests/home*.test.mjs` and `tests/app-page*.test.mjs` (Node test runner, no dependencies), plus the older suites. The build step extends them where a point below is not yet covered:
 
 - Shell: for each of the five HTML files, assert the sidebar nav with `aria-label="Main"`, the menu button with `aria-label`, `aria-expanded` and `aria-controls`, the `shell.js` script, the stylesheet, the new banner text (404 excepted if it has no banner; it must have the shell) and the unchanged footer disclaimer. Assert the sidebar category links equal `categoriesOf(apps)`.
 - Artwork: `public/brand/wallpaper.svg` and `public/brand/icons/fallback.svg` exist; every slug in `ICON_SLUGS` has `public/brand/icons/<slug>.svg`; every file under `public/brand/` is `.svg`; no SVG there contains `<image` or an `href` to `http`. `iconFor('no-such-app')` returns the fallback path. The existing `checkTree` guardrail still passes.
