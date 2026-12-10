@@ -37,8 +37,9 @@ case "$platform" in
     bundle="$stage/$app_name.app"
     mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
     cp "$bin_dir/$slug" "$bundle/Contents/MacOS/$slug"
-    # The icon helper runs on the build machine, so build it for the host (no --target).
-    cargo run --release --locked --example iconset -- "$stage/AppIcon.iconset"
+    # The icon is written by the app itself on the build machine, so build it for the host
+    # (no --target).
+    cargo run --release --locked -- --write-iconset "$stage/AppIcon.iconset"
     iconutil -c icns "$stage/AppIcon.iconset" -o "$bundle/Contents/Resources/AppIcon.icns"
     cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

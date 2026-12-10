@@ -44,7 +44,7 @@ pub fn iconset_files() -> Vec<(String, u32)> {
 }
 
 /// Writes every [`iconset_files`] PNG into `dir` (created if missing), for `iconutil` at
-/// package time (`cargo run --example iconset -- <dir>.iconset`).
+/// package time (`rusty-shot --write-iconset <dir>.iconset`).
 pub fn write_iconset(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for (name, size) in iconset_files() {
@@ -54,14 +54,11 @@ pub fn write_iconset(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The `iconset` example's entry point: `cargo run --example iconset -- <dir>.iconset`.
-pub fn iconset_main() -> Result<(), String> {
-    run_iconset(std::env::args_os())
-}
-
 /// Writes the iconset into the folder named by the first argument after the program name.
 pub fn run_iconset(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<(), String> {
-    let dir = args.nth(1).ok_or("usage: iconset <dir>.iconset")?;
+    let dir = args
+        .nth(1)
+        .ok_or("usage: rusty-shot --write-iconset <dir>.iconset")?;
     write_iconset(Path::new(&dir))
 }
 
