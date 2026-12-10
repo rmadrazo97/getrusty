@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds and packages Rusty Shot for one Rust target.
 # Usage: package.sh <rust-target> <out-dir>   (VERSION from the environment, else Cargo.toml)
-# Writes <slug>-<version>-<platform>.<ext> into <out-dir>. Runs under bash on macOS, Windows
-# (Git Bash) and Linux; needs no network beyond crates.io and no secrets.
+# Writes <slug>-<version>-<platform>.<ext> into <out-dir> (on Linux a .tar.gz and, when dpkg-deb
+# is available, a .deb). Runs under bash on macOS, Windows (Git Bash) and Linux; needs no
+# network beyond crates.io and no secrets.
 # On Windows it also writes <slug>-<version>-windows-x86_64-setup.exe, a per-user installer built
 # from scripts/installer.iss with Inno Setup 6.3+ (iscc, or $ISCC). Without iscc it warns and
 # writes only the zip.
@@ -144,8 +145,58 @@ PLIST
     dir="$stage/$slug-$version"
     mkdir -p "$dir"
     cp "$bin_dir/$slug" README.md LICENSE "$dir/"
+    # The icon is written by the target binary, which runs on this Linux host.
+    "$bin_dir/$slug" --write-iconset "$stage/icons.iconset"
+    cp "$stage/icons.iconset/icon_256x256.png" "$dir/$slug.png"
+    cat > "$dir/$slug.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=$app_name
+Comment=Capture, mark up and send screenshots
+Exec=$slug
+Icon=$slug
+Terminal=false
+Categories=Utility;Graphics;
+DESKTOP
     asset="$out/$slug-$version-$platform.tar.gz"
     tar -czf "$asset" -C "$stage" "$slug-$version"
+
+    # The same files as a .deb for Debian, Ubuntu and their relatives, installed under /usr.
+    if ! command -v dpkg-deb >/dev/null 2>&1; then
+      echo "package.sh: warning: dpkg-deb not found, skipping the .deb" >&2
+    else
+      # Debian reads a '-' in the version as the start of a revision, so it becomes '~'.
+      deb_version="${version//-/\~}"
+      if [[ ! "$deb_version" =~ ^[0-9][0-9A-Za-z.+~]*$ ]]; then
+        echo "package.sh: version '$version' is not usable as a Debian version" >&2
+        exit 1
+      fi
+      root="$stage/deb"
+      mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" \
+        "$root/usr/share/icons/hicolor/256x256/apps" "$root/usr/share/doc/$slug"
+      install -m 755 "$bin_dir/$slug" "$root/usr/bin/$slug"
+      install -m 644 "$dir/$slug.desktop" "$root/usr/share/applications/$slug.desktop"
+      install -m 644 "$dir/$slug.png" "$root/usr/share/icons/hicolor/256x256/apps/$slug.png"
+      install -m 644 LICENSE "$root/usr/share/doc/$slug/copyright"
+      cat > "$root/DEBIAN/control" <<CONTROL
+Package: $slug
+Version: $deb_version
+Architecture: amd64
+Section: utils
+Priority: optional
+Maintainer: Rusty contributors <noreply@getrusty.app>
+Depends: libgtk-3-0, libayatana-appindicator3-1, libxdo3
+Description: Rusty Shot: capture, mark up and send screenshots
+ A small native screenshot tool: capture a region or the whole screen, mark it
+ up, then copy it to the clipboard or save a PNG. Lives in the tray.
+CONTROL
+      chmod 644 "$root/DEBIAN/control"
+      find "$root" -type d -exec chmod 755 {} +
+      deb="$out/$slug-$version-$platform.deb"
+      rm -f "$deb"
+      dpkg-deb --build --root-owner-group "$root" "$deb"
+      echo "wrote $deb"
+    fi
     ;;
 esac
 
