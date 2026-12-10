@@ -18,6 +18,35 @@
       }
     },
     {
+      "slug": "explain-and-send-screenshots-alternative",
+      "name": "Explain and Send Screenshots alternative",
+      "alternativeTo": "Explain and Send Screenshots",
+      "status": "beta",
+      "summary": "A lightweight native screenshot tool. Capture the whole screen or a region with Cmd/Ctrl+Shift+2 or from the tray, mark it up with an arrow, box, text, highlighter, pixelate or crop, then copy it or save it as a PNG. v0.1.0 (beta) for macOS (Apple Silicon and Intel), Windows and Linux. The builds are unsigned: on macOS, the first launch needs System Settings → Privacy & Security → Open Anyway. An independent build: the original browser extension is not open source, and no code or artwork comes from it.",
+      "category": "Utilities",
+      "platforms": ["macos", "windows", "linux"],
+      "downloads": [
+        {
+          "platform": "macos",
+          "url": "https://github.com/rmadrazo97/getrusty/releases/download/explain-and-send-screenshots-alternative-v0.1.0/explain-and-send-screenshots-alternative-0.1.0-macos-aarch64.zip"
+        },
+        {
+          "platform": "macos",
+          "url": "https://github.com/rmadrazo97/getrusty/releases/download/explain-and-send-screenshots-alternative-v0.1.0/explain-and-send-screenshots-alternative-0.1.0-macos-x86_64.zip"
+        },
+        {
+          "platform": "windows",
+          "url": "https://github.com/rmadrazo97/getrusty/releases/download/explain-and-send-screenshots-alternative-v0.1.0/explain-and-send-screenshots-alternative-0.1.0-windows-x86_64.zip"
+        },
+        {
+          "platform": "linux",
+          "url": "https://github.com/rmadrazo97/getrusty/releases/download/explain-and-send-screenshots-alternative-v0.1.0/explain-and-send-screenshots-alternative-0.1.0-linux-x86_64.tar.gz"
+        }
+      ],
+      "source": "https://github.com/rmadrazo97/getrusty/tree/main/rewrites/explain-and-send-screenshots-alternative",
+      "credit": null
+    },
+    {
       "slug": "example-notes",
       "name": "Example: Notes",
       "alternativeTo": "Obsidian",
