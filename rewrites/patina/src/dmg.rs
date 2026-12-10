@@ -26,7 +26,7 @@ pub const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="640" 
   <rect width="640" height="400" fill="url(#base)"/>
   <circle cx="320" cy="160" r="150" fill="url(#glow)"/>
   <text x="320" y="300" text-anchor="middle" font-family="Ubuntu" font-size="22" fill="#f6e9df">Double-click Patina to open</text>
-  <text x="320" y="328" text-anchor="middle" font-family="Ubuntu" font-size="15" fill="#d99a78">Installs automatically to Applications</text>
+  <text x="320" y="328" text-anchor="middle" font-family="Ubuntu" font-size="15" fill="#d99a78">Drag Patina to Applications to install</text>
 </svg>"##;
 
 /// Size of the dmg window's content, in points; the picture is this times the scale.
@@ -138,7 +138,8 @@ mod tests {
     fn svg_carries_the_instruction() {
         let svg = std::str::from_utf8(SVG).unwrap();
         assert!(svg.contains("Double-click Patina to open"));
-        assert!(svg.contains("Installs automatically to Applications"));
+        assert!(svg.contains("Drag Patina to Applications to install"));
+        assert!(!svg.contains("automatically"));
     }
 
     #[test]
