@@ -170,7 +170,7 @@ fn load_json<T: DeserializeOwned>(
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return (None, LoadStatus::Missing),
         Err(e) => {
-            eprintln!("maccy-alternative: cannot read {}: {e}", path.display());
+            eprintln!("patina: cannot read {}: {e}", path.display());
             return (None, LoadStatus::Unreadable(e.to_string()));
         }
     };
@@ -180,13 +180,13 @@ fn load_json<T: DeserializeOwned>(
             let aside = free_corrupt_path(path);
             if let Err(e) = move_aside(path, &aside) {
                 eprintln!(
-                    "maccy-alternative: {} did not parse and cannot be moved aside: {e}",
+                    "patina: {} did not parse and cannot be moved aside: {e}",
                     path.display()
                 );
                 return (None, LoadStatus::CorruptNotMoved(e.to_string()));
             }
             eprintln!(
-                "maccy-alternative: {} did not parse; moved to {}",
+                "patina: {} did not parse; moved to {}",
                 path.display(),
                 aside.display()
             );
@@ -275,7 +275,7 @@ mod tests {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0);
             let dir = std::env::temp_dir().join(format!(
-                "maccy-alternative-test-{}-{}-{nanos}",
+                "patina-test-{}-{}-{nanos}",
                 std::process::id(),
                 N.fetch_add(1, Ordering::SeqCst)
             ));

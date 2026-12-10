@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{self, ViewportCommand};
-use maccy_alternative::settings::LimitEdit;
-use maccy_alternative::store::Store;
-use maccy_alternative::{History, Settings, Watcher};
+use patina::settings::LimitEdit;
+use patina::store::Store;
+use patina::{History, Settings, Watcher};
 
 /// What the window shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,13 +49,13 @@ impl State {
 
     pub fn save_history(&mut self) {
         if let Err(e) = self.store.save_history(&mut self.history) {
-            eprintln!("maccy-alternative: cannot save history: {e}");
+            eprintln!("patina: cannot save history: {e}");
         }
     }
 
     pub fn save_settings(&self) {
         if let Err(e) = self.store.save_settings(&self.settings) {
-            eprintln!("maccy-alternative: cannot save settings: {e}");
+            eprintln!("patina: cannot save settings: {e}");
         }
     }
 
@@ -138,13 +138,11 @@ pub fn quit(shared: &Shared) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use maccy_alternative::Offer;
+    use patina::Offer;
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "maccy-alternative-state-test-{}-{name}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("patina-state-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
