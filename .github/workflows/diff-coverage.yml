@@ -85,11 +85,12 @@ jobs:
           node --test --experimental-test-coverage \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=lcov --test-reporter-destination=coverage/node.lcov tests/*.test.mjs
-          cat coverage/node.lcov > coverage/lcov.info
+          # `awk 1` ends every file on a newline (node's lcov has none), so records never run together.
+          awk 1 coverage/node.lcov > coverage/lcov.info
           for m in rewrites/*/Cargo.toml; do
             slug="$(basename "$(dirname "$m")")"
             cargo llvm-cov --manifest-path "$m" --workspace --locked --lcov --output-path "coverage/$slug.lcov"
-            sed "s#^SF:$GITHUB_WORKSPACE/#SF:#" "coverage/$slug.lcov" >> coverage/lcov.info
+            sed "s#^SF:$GITHUB_WORKSPACE/#SF:#" "coverage/$slug.lcov" | awk 1 >> coverage/lcov.info
           done
       - name: Hand over the coverage file (data only)
         run: |
