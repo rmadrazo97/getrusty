@@ -6,7 +6,7 @@ export const PLATFORM_NAMES = { macos: 'macOS', windows: 'Windows', linux: 'Linu
 export const STATUS_LABELS = { placeholder: 'Placeholder', requested: 'Requested', planned: 'Planned', beta: 'Beta', stable: 'Stable' };
 
 /** Slugs that have their own Rusty-made icon at /brand/icons/<slug>.svg. */
-export const ICON_SLUGS = ['maccy-alternative', 'explain-and-send-screenshots-alternative'];
+export const ICON_SLUGS = ['patina', 'rusty-shot'];
 
 export const FALLBACK_ICON = '/brand/icons/fallback.svg';
 

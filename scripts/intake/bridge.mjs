@@ -91,7 +91,7 @@ export function renderIssue(c, { label, app }) {
     const what = c.kind === 'bug' ? 'bug report' : 'feature request';
     title = `[Rusty ${c.kind}] ${c.app.slug}: ${sanitize(c.data.title, 120)}`;
     lines.push(
-      `Rusty public intake: a ${what} on catalogue entry \`${c.app.slug}\` (${c.app.name}, alternative to ${c.app.alternativeTo}, status ${c.app.status}).`,
+      `Rusty public intake: a ${what} on catalogue entry \`${c.app.slug}\` (${c.app.name}, status ${c.app.status}).`,
     );
     if (c.kind === 'bug') {
       lines.push(`Version: ${sanitize(c.data.version, 40) || 'not given'}. OS: ${sanitize(c.data.os, 40) || 'not given'}.`);

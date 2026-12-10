@@ -7,7 +7,7 @@ import { build, catalogResponse, installDom, until } from './helpers/fake-dom.mj
 
 // An Intel Mac without a chip hint in the user agent: the hint says x86, so one macOS build leads.
 const { document } = installDom({
-  search: '?app=maccy-alternative',
+  search: '?app=patina',
   userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
   architecture: 'x86',
 });
@@ -35,7 +35,7 @@ document.body.append(
     ['section', { id: 'reports-section' }, ['div', { id: 'reports' }]],
   ]),
 );
-const app = (await (await catalogResponse()).json()).apps.find((a) => a.slug === 'maccy-alternative');
+const app = (await (await catalogResponse()).json()).apps.find((a) => a.slug === 'patina');
 await import('../public/js/app-page.js');
 
 const head = document.getElementById('app-head');
@@ -44,10 +44,11 @@ const notice = document.getElementById('report-notice');
 const reports = document.getElementById('reports');
 await until(() => reports.textContent.startsWith('Could not load reports'), 'the reports list');
 
-test('the head panel names the app, its alternative and its status', () => {
+test('the head panel names the app and its status, with no alternativeTo line', () => {
   assert.equal(head.querySelector('h1').textContent, app.name);
-  assert.equal(head.querySelector('.alt').textContent, `Alternative to ${app.alternativeTo}`);
-  assert.equal(head.querySelector('img.app-icon').getAttribute('src'), '/brand/icons/maccy-alternative.svg');
+  assert.equal(head.querySelector('.alt'), null);
+  assert.doesNotMatch(head.textContent, /alternative/i);
+  assert.equal(head.querySelector('img.app-icon').getAttribute('src'), '/brand/icons/patina.svg');
   assert.equal(document.title, `${app.name} · Rusty`);
 });
 
