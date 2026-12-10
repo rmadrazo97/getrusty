@@ -38,9 +38,29 @@ export function creditLine(app) {
   );
 }
 
+const PLATFORM_NAMES = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
+
+/** "Download for macOS (Apple Silicon)" etc.; the macOS chip is worked out from the asset file name. */
+export function downloadLabel(d) {
+  const platform = PLATFORM_NAMES[d.platform] ?? d.platform;
+  const file = String(d.url ?? '').split('/').pop().toLowerCase();
+  let arch = '';
+  if (d.platform === 'macos') {
+    if (/(arm64|aarch64|apple-silicon)/.test(file)) arch = ' (Apple Silicon)';
+    else if (/(x86_64|x64|amd64|intel)/.test(file)) arch = ' (Intel)';
+  }
+  return `Download for ${platform}${arch}`;
+}
+
+function downloadLink(d) {
+  const link = el('a', { class: 'btn primary', href: d.url, rel: 'noopener' });
+  link.textContent = downloadLabel(d);
+  return link;
+}
+
 export function appCard(app) {
   const download = app.downloads.length
-    ? app.downloads.map((d) => el('a', { class: 'btn primary', href: d.url, rel: 'noopener' }, `Download for ${d.platform}`))
+    ? app.downloads.map(downloadLink)
     : el('button', { class: 'btn', disabled: true, title: 'Not built yet' }, 'No download yet');
   return el(
     'article',

@@ -5,12 +5,17 @@
       "slug": "maccy-alternative",
       "name": "Maccy alternative",
       "alternativeTo": "Maccy",
-      "status": "requested",
-      "summary": "A lighter, modern-looking clipboard manager written in Rust, with Maccy's core features: clipboard history, search, pinning, a global hotkey and paste. Native Rust UI, no webview. macOS first, then Windows and Linux. Requested: not built yet, no download.",
+      "status": "beta",
+      "summary": "A lighter, modern-looking clipboard manager written in Rust, with Maccy's core features: clipboard history, search, pinning, a global hotkey and paste. Native Rust UI, no webview. Maccy alternative v0.1.0 (beta) for macOS (Apple Silicon and Intel), Windows and Linux. The builds are unsigned: on macOS, the first launch needs System Settings → Privacy & Security → Open Anyway.",
       "category": "Utilities",
-      "platforms": [],
-      "downloads": [],
-      "source": null,
+      "platforms": ["macos", "windows", "linux"],
+      "downloads": [
+        { "platform": "macos", "url": "https://github.com/rmadrazo97/getrusty/releases/download/maccy-alternative-v0.1.0/maccy-alternative-0.1.0-macos-arm64.zip" },
+        { "platform": "macos", "url": "https://github.com/rmadrazo97/getrusty/releases/download/maccy-alternative-v0.1.0/maccy-alternative-0.1.0-macos-x86_64.zip" },
+        { "platform": "windows", "url": "https://github.com/rmadrazo97/getrusty/releases/download/maccy-alternative-v0.1.0/maccy-alternative-0.1.0-windows-x86_64.zip" },
+        { "platform": "linux", "url": "https://github.com/rmadrazo97/getrusty/releases/download/maccy-alternative-v0.1.0/maccy-alternative-0.1.0-linux-x86_64.tar.gz" }
+      ],
+      "source": "https://github.com/rmadrazo97/getrusty/tree/main/rewrites/maccy-alternative",
       "credit": {
         "project": "Maccy",
         "url": "https://github.com/p0deje/Maccy",
