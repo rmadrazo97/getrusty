@@ -134,7 +134,7 @@ cargo test
 
 `scripts/package.sh <rust-target> <out-dir>` builds a release asset for
 `aarch64-apple-darwin`, `x86_64-apple-darwin` (a `.dmg` and a zipped `.app`; the dmg window
-gets its background from `assets/dmg-background.svg`), `x86_64-pc-windows-msvc`
+gets its background from the SVG in `src/dmg.rs`), `x86_64-pc-windows-msvc`
 (a `.zip`) or `x86_64-unknown-linux-gnu` (a `.tar.gz`, and a `.deb` when `dpkg-deb` is
 installed). `VERSION` in the environment
 overrides the version.

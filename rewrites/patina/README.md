@@ -119,7 +119,7 @@ To build a release asset like the release workflow does:
 VERSION=0.2.0 bash scripts/package.sh x86_64-unknown-linux-gnu /tmp/out
 ```
 
-Targets: `x86_64-unknown-linux-gnu` (`.tar.gz`, and a `.deb` when `dpkg-deb` is installed), `aarch64-apple-darwin` and `x86_64-apple-darwin` (a `.dmg` and a zipped `.app`; the dmg window gets its background from `assets/dmg-background.svg`), `x86_64-pc-windows-msvc` (`.zip`). Assets are named `patina-<version>-<platform>.<ext>`.
+Targets: `x86_64-unknown-linux-gnu` (`.tar.gz`, and a `.deb` when `dpkg-deb` is installed), `aarch64-apple-darwin` and `x86_64-apple-darwin` (a `.dmg` and a zipped `.app`; the dmg window gets its background from the SVG in `src/dmg.rs`), `x86_64-pc-windows-msvc` (`.zip`). Assets are named `patina-<version>-<platform>.<ext>`.
 
 ## Licence
 

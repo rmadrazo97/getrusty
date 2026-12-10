@@ -1,5 +1,5 @@
 //! The background picture of the macOS disk image, rendered at package time from
-//! `assets/dmg-background.svg` (`rusty-shot --write-dmg-background <path.png> <scale>`, used by
+//! the SVG below (`rusty-shot --write-dmg-background <path.png> <scale>`, used by
 //! `scripts/package.sh`). The text uses a font embedded in the binary, never system fonts, so
 //! the picture is the same on every build machine.
 
@@ -7,8 +7,27 @@ use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
 use std::path::Path;
 
-/// The background artwork: dark rust with a glow where Finder places the app icon.
-pub const SVG: &[u8] = include_bytes!("../assets/dmg-background.svg");
+/// The background artwork (640 x 400 user units): dark rust with a glow where Finder places the
+/// app icon, and the instruction below it. Kept in code, like the icon, because image files
+/// belong only in `public/brand/` (the site's guardrails).
+pub const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="640" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#120a06"/>
+      <stop offset="0.55" stop-color="#24110a"/>
+      <stop offset="1" stop-color="#4a1d0a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="320" cy="160" r="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b7410e" stop-opacity="0.6"/>
+      <stop offset="0.45" stop-color="#b7410e" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#b7410e" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#base)"/>
+  <circle cx="320" cy="160" r="150" fill="url(#glow)"/>
+  <text x="320" y="300" text-anchor="middle" font-family="Ubuntu" font-size="22" fill="#f6e9df">Double-click Rusty Shot to open</text>
+  <text x="320" y="328" text-anchor="middle" font-family="Ubuntu" font-size="15" fill="#d99a78">Installs automatically to Applications</text>
+</svg>"##;
 
 /// Size of the dmg window's content, in points; the picture is this times the scale.
 pub const WIDTH: u32 = 640;
@@ -93,7 +112,10 @@ mod tests {
         let (dark, rust, light_low) = look(&render(1).unwrap());
         assert!(dark > 0.8, "dark share {dark}");
         assert!(rust, "no rust tones");
-        assert!(light_low > 50, "only {light_low} light text pixels in the lower half");
+        assert!(
+            light_low > 50,
+            "only {light_low} light text pixels in the lower half"
+        );
     }
 
     #[test]

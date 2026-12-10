@@ -81,7 +81,7 @@ write_icon() { # <path.png> <size>
 # make_dmg <signed.app> <dmg-path> <work-dir> <background-writer...>
 # Writes a compressed, ad-hoc signed dmg holding the app and an Applications link. When the
 # Finder layout works the window is branded: dark rust background (rendered by the app from
-# assets/dmg-background.svg via `<background-writer> --write-dmg-background <png> <scale>`),
+# the SVG in src/dmg.rs via `<background-writer> --write-dmg-background <png> <scale>`),
 # the app on the glow and Applications in the lower right. If the Finder script fails or times
 # out (it can wait forever for Automation permission on a build machine) the dmg is plain.
 DMG_MOUNTS=()
