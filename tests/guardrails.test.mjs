@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { BANNED_PHRASE, checkCatalog, checkTree, ROOT } from '../scripts/guardrails.mjs';
@@ -91,4 +92,22 @@ test('an entry that is not an object, has bad platforms, no download list or a b
   assert.ok(noList.some((p) => p.includes('downloads must be a list')));
   const source = checkCatalog({ version: 1, apps: [{ ...valid, source: 'https://example.com/x' }] });
   assert.ok(source.some((p) => p.includes('source is null or a https://github.com/ URL')));
+});
+
+test('a tree with an outside image, the banned phrase or "<app> in Rust" on the site is refused', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'rusty-guardrails-'));
+  try {
+    await mkdir(join(root, 'public/brand'), { recursive: true });
+    await writeFile(join(root, 'public/brand/ok.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    await writeFile(join(root, 'public/logo.png'), '');
+    await writeFile(join(root, 'public/index.html'), '<p>Bigchat in Rust</p>');
+    await writeFile(join(root, 'notes.md'), ['App', 'Store'].join(''));
+    const problems = await checkTree(['Bigchat'], root);
+    assert.equal(problems.length, 3, problems.join('\n'));
+    assert.ok(problems.some((p) => p.startsWith('public/logo.png: images belong in public/brand/')));
+    assert.ok(problems.some((p) => p.startsWith('public/index.html: says "<app> in Rust"')));
+    assert.ok(problems.some((p) => p.startsWith('notes.md: uses a banned phrase')));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
