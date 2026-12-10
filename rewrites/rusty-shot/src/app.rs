@@ -24,7 +24,7 @@ use eframe::egui::{
     Vec2, ViewportCommand,
 };
 use image::RgbaImage;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -367,12 +367,36 @@ fn color_image(img: &RgbaImage) -> ColorImage {
     ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
 }
 
+/// Loads the settings on start. When `path` has no settings yet, the settings at `legacy` (from
+/// before 0.2.0) are copied there first; a failed copy becomes a warning and the defaults.
+fn startup_settings(path: Option<&Path>, legacy: Option<&Path>) -> (Settings, Option<String>) {
+    let Some(path) = path else {
+        return (Settings::default(), None);
+    };
+    let migrated = match legacy {
+        Some(old) => settings::migrate_settings(old, path),
+        None => Ok(settings::Migration::NothingToCopy),
+    };
+    let (settings, warning) = settings::load_from(path);
+    match migrated {
+        Ok(_) => (settings, warning),
+        Err(e) => {
+            let note = format!("Could not copy the earlier settings ({e}).");
+            let warning = Some(match warning {
+                Some(w) => format!("{note} {w}"),
+                None => format!("{note} Using the default settings."),
+            });
+            (settings, warning)
+        }
+    }
+}
+
 /// Starts the app: no visible window, a tray icon and the hotkey.
 pub fn run() -> eframe::Result {
     let size = 64;
     let viewport = egui::ViewportBuilder::default()
         .with_title(APP_NAME)
-        .with_app_id("explain-and-send-screenshots-alternative")
+        .with_app_id(crate::settings::APP_ID)
         .with_visible(false)
         .with_inner_size([480.0, 300.0])
         .with_taskbar(false)
@@ -420,10 +444,10 @@ impl App {
         let wayland = hotkey::is_wayland();
         let platform = Platform::detect(wayland);
         let settings_path = settings::config_path();
-        let (settings, warning) = match &settings_path {
-            Some(p) => settings::load_from(p),
-            None => (Settings::default(), None),
-        };
+        let (settings, warning) = startup_settings(
+            settings_path.as_deref(),
+            settings::legacy_config_path().as_deref(),
+        );
         let mut messages = Vec::new();
         if let Some(w) = warning {
             messages.push(messages::message(platform, &ErrorKind::SettingsWarning(w)));
@@ -1610,6 +1634,45 @@ mod tests {
             HotkeyError::Failed("taken".into()),
         );
         assert!(m.body.contains("Ctrl+Shift+2") && m.body.contains("taken"));
+    }
+
+    #[test]
+    fn first_start_copies_earlier_settings_and_keeps_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old").join(settings::FILE_NAME);
+        let new = dir.path().join("new").join(settings::FILE_NAME);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "hotkey = \"Alt+F9\"\n").unwrap();
+
+        let (s, warning) = startup_settings(Some(&new), Some(&old));
+        assert_eq!((s.hotkey.as_str(), warning), ("Alt+F9", None));
+        assert!(old.exists() && new.exists());
+
+        // Later starts read the new settings, even when the old ones differ.
+        std::fs::write(&old, "hotkey = \"Ctrl+Alt+S\"\n").unwrap();
+        let (s, _) = startup_settings(Some(&new), Some(&old));
+        assert_eq!(s.hotkey, "Alt+F9");
+    }
+
+    #[test]
+    fn startup_settings_without_paths_or_with_a_failed_copy() {
+        let (s, warning) = startup_settings(None, None);
+        assert_eq!((s, warning), (Settings::default(), None));
+
+        let dir = tempfile::tempdir().unwrap();
+        let new = dir.path().join("new").join(settings::FILE_NAME);
+        let (s, warning) = startup_settings(Some(&new), None);
+        assert_eq!((s, warning), (Settings::default(), None));
+
+        // The old "file" is a folder, so it cannot be copied.
+        let (s, warning) = startup_settings(Some(&new), Some(dir.path()));
+        assert_eq!(s, Settings::default());
+        let warning = warning.unwrap();
+        assert!(
+            warning.starts_with("Could not copy the earlier settings"),
+            "{warning}"
+        );
+        assert!(!new.exists());
     }
 
     #[test]

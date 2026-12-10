@@ -44,7 +44,7 @@ impl Tool {
             Tool::Rect => "Rectangle",
             Tool::Text => "Text",
             Tool::Highlighter => "Highlighter",
-            Tool::Pixelate => "Blur",
+            Tool::Pixelate => "Pixelate",
             Tool::Crop => "Crop",
         }
     }
@@ -258,6 +258,22 @@ mod tests {
             DEFAULT_COLOR,
             DEFAULT_WIDTH,
         )
+    }
+
+    #[test]
+    fn tools_have_labels_and_the_pixelate_tool_says_so() {
+        let labels: Vec<&str> = Tool::ALL.iter().map(|t| t.label()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Arrow",
+                "Rectangle",
+                "Text",
+                "Highlighter",
+                "Pixelate",
+                "Crop"
+            ]
+        );
     }
 
     #[test]

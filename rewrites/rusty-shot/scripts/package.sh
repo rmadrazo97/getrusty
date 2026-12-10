@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and packages Explain and Send Screenshots alternative for one Rust target.
+# Builds and packages Rusty Shot for one Rust target.
 # Usage: package.sh <rust-target> <out-dir>   (VERSION from the environment, else Cargo.toml)
 # Writes <slug>-<version>-<platform>.<ext> into <out-dir>. Runs under bash on macOS, Windows
 # (Git Bash) and Linux; needs no network beyond crates.io and no secrets.
@@ -11,8 +11,9 @@ if [ $# -ne 2 ]; then
 fi
 target="$1"
 crate="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-slug="explain-and-send-screenshots-alternative"
-app_name="Explain and Send Screenshots alternative"
+slug="rusty-shot"
+app_name="Rusty Shot"
+bundle_id="app.getrusty.rusty-shot"
 version="${VERSION:-$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -n1)}"
 
 case "$target" in
@@ -36,8 +37,9 @@ case "$platform" in
     bundle="$stage/$app_name.app"
     mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
     cp "$bin_dir/$slug" "$bundle/Contents/MacOS/$slug"
-    # The icon helper runs on the build machine, so build it for the host (no --target).
-    cargo run --release --locked --example iconset -- "$stage/AppIcon.iconset"
+    # The icon is written by the app itself on the build machine, so build it for the host
+    # (no --target).
+    cargo run --release --locked -- --write-iconset "$stage/AppIcon.iconset"
     iconutil -c icns "$stage/AppIcon.iconset" -o "$bundle/Contents/Resources/AppIcon.icns"
     cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -46,7 +48,7 @@ case "$platform" in
 <dict>
   <key>CFBundleName</key><string>$app_name</string>
   <key>CFBundleDisplayName</key><string>$app_name</string>
-  <key>CFBundleIdentifier</key><string>org.rusty.$slug</string>
+  <key>CFBundleIdentifier</key><string>$bundle_id</string>
   <key>CFBundleExecutable</key><string>$slug</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>

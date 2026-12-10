@@ -1,14 +1,13 @@
-# Explain and Send Screenshots alternative
+# Rusty Shot
 
 A small native desktop tool for macOS, Windows and Linux: take a screenshot, mark it up, and
 send it on by copying it to the clipboard or saving a PNG. It is written in Rust with a native
 egui interface (no webview), lives in the tray, and uses almost no CPU while idle.
 
-It is part of [Rusty](../../README.md), a catalogue of lightweight Rust alternatives. It was
-built independently and contains no code, artwork or text from the app it is an alternative
-to. Its only artwork is Rusty's own icon (`public/brand/rusty.svg`), embedded at build time.
+Rusty Shot is an original Rusty app, part of [Rusty](../../README.md). Its only artwork is
+Rusty's own icon (`public/brand/rusty.svg`), embedded at build time.
 
-Version 0.1.0.
+Version 0.2.0.
 
 ## What it does
 
@@ -19,9 +18,9 @@ Version 0.1.0.
     screen. Esc cancels.
   - **Capture full screen** (tray menu): opens the editor on the whole screen under the cursor.
 - **Mark up** in the editor:
-  - Arrow, Rectangle, Text (click, type, Enter), Highlighter (translucent freehand), Blur and
-    Crop.
-  - Blur pixelates the area in square blocks of at least 16 points: 16 pixels on a 100%
+  - Arrow, Rectangle, Text (click, type, Enter), Highlighter (translucent freehand), Pixelate
+    and Crop.
+  - Pixelate turns the area into square blocks of at least 16 points: 16 pixels on a 100%
     display, 32 on a 200% one, and larger for big areas. The blocks cover the whole area (the
     ones at the edges are stretched rather than left thin), and every pixel in a block is
     replaced by the block's average colour, so no original pixel of the area is left in the
@@ -48,20 +47,23 @@ Version 0.1.0.
   full path; `~` at its start stands for your home folder (`~/Pictures/Screenshots`), and a
   relative path is refused with a message. They are kept in
   `settings.toml` in the platform config folder:
-  - macOS: `~/Library/Application Support/org.Rusty.explain-and-send-screenshots-alternative/`
-  - Windows: `%APPDATA%\Rusty\explain-and-send-screenshots-alternative\config\`
-  - Linux: `$XDG_CONFIG_HOME/explain-and-send-screenshots-alternative/` (usually `~/.config/...`)
+  - macOS: `~/Library/Application Support/app.getrusty.rusty-shot/`
+  - Windows: `%APPDATA%\getrusty\rusty-shot\config\`
+  - Linux: `$XDG_CONFIG_HOME/rusty-shot/` (usually `~/.config/rusty-shot/`)
+
+  On the first start of version 0.2.0, settings saved by version 0.1.0 are copied into this
+  folder if it has none yet. Settings already there are never replaced, and the earlier folder
+  is left as it is.
 
 ## Install (unsigned builds)
 
-Download the file for your system from the GitHub release named
-`explain-and-send-screenshots-alternative-v0.1.0`. The builds are not signed with a developer
+Download the file for your system from the GitHub release named `rusty-shot-v0.2.0`. The builds are not signed with a developer
 certificate or notarised yet (the macOS app is only ad-hoc signed), so your system warns you
 the first time.
 
 ### macOS (11 or later; Apple silicon `macos-aarch64`, Intel `macos-x86_64`)
 
-1. Unzip the download and move **Explain and Send Screenshots alternative** to Applications.
+1. Unzip the download and move **Rusty Shot** to Applications.
 2. Open it. macOS blocks it the first time.
    - **macOS 15 (Sequoia) and later**: open **System Settings > Privacy & Security**, scroll
      to Security, and click **Open Anyway** next to the message about the app. Confirm with
@@ -72,14 +74,14 @@ the first time.
 
 ### Windows 10 and 11 (`windows-x86_64`)
 
-1. Extract the zip and run `explain-and-send-screenshots-alternative.exe`.
+1. Extract the zip and run `rusty-shot.exe`.
 2. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
 3. The icon appears in the notification area (you may need the ^ arrow to see it).
 
 ### Linux (`linux-x86_64`)
 
-1. Extract: `tar -xzf explain-and-send-screenshots-alternative-0.1.0-linux-x86_64.tar.gz`
-2. Run `./explain-and-send-screenshots-alternative-0.1.0/explain-and-send-screenshots-alternative`.
+1. Extract: `tar -xzf rusty-shot-0.2.0-linux-x86_64.tar.gz`
+2. Run `./rusty-shot-0.2.0/rusty-shot`.
 3. It needs GTK 3 and an AppIndicator/StatusNotifier tray (libayatana-appindicator3), and
    libxdo. On X11 everything works. On Wayland, see below.
 
@@ -87,7 +89,8 @@ the first time.
 
 - **macOS: Screen Recording.** macOS asks for it on the first capture. If capture fails, the app
   explains it: open **System Settings > Privacy & Security > Screen Recording**, turn on
-  "Explain and Send Screenshots alternative", then quit and reopen the app.
+  "Rusty Shot", then quit and reopen the app. After the update to 0.2.0, macOS asks for Screen
+  Recording permission again.
 - **Linux on Wayland.** Wayland does not let apps register a global hotkey, so the hotkey is off
   and the tray menu shows "Hotkey unavailable on Wayland"; a message says so at start. Capture
   from the tray menu instead: the screenshot goes through the desktop's screenshot portal, which

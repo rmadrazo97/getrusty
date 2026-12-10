@@ -1,4 +1,4 @@
-//! Explain and Send Screenshots alternative: capture a screen or region, mark it up and send it
+//! Rusty Shot: capture a screen or region, mark it up and send it
 //! on. The pure modules (`annotate`, `geometry`, `export`, `settings`, `actions`, `messages`)
 //! hold the logic and are unit-tested; `capture`, `hotkey`, `tray`, `clipboard` and `app` talk
 //! to the OS and the UI.
@@ -25,6 +25,6 @@ pub fn version() -> &'static str {
 mod tests {
     #[test]
     fn version_is_the_crate_version() {
-        assert_eq!(super::version(), "0.1.0");
+        assert_eq!(super::version(), "0.2.0");
     }
 }
