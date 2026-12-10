@@ -3,6 +3,9 @@
 # Usage: package.sh <rust-target> <out-dir>   (VERSION from the environment, else Cargo.toml)
 # Writes <slug>-<version>-<platform>.<ext> into <out-dir>. Runs under bash on macOS, Windows
 # (Git Bash) and Linux; needs no network beyond crates.io and no secrets.
+# On Windows it also writes <slug>-<version>-windows-x86_64-setup.exe, a per-user installer built
+# from scripts/installer.iss with Inno Setup 6.3+ (iscc, or $ISCC). Without iscc it warns and
+# writes only the zip.
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
@@ -31,6 +34,29 @@ cargo build --release --locked --target "$target"
 bin_dir="${CARGO_TARGET_DIR:-$crate/target}/$target/release"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
+
+# Inno Setup's compiler: $ISCC if set, else iscc on PATH, else the default install folders.
+find_iscc() {
+  local c
+  if [ -n "${ISCC:-}" ]; then
+    [ -f "$ISCC" ] || command -v "$ISCC" >/dev/null 2>&1 || return 1
+    echo "$ISCC"
+    return 0
+  fi
+  for c in iscc ISCC.exe; do
+    if command -v "$c" >/dev/null 2>&1; then
+      command -v "$c"
+      return 0
+    fi
+  done
+  for c in "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/c/Program Files/Inno Setup 6/ISCC.exe"; do
+    if [ -f "$c" ]; then
+      echo "$c"
+      return 0
+    fi
+  done
+  return 1
+}
 
 case "$platform" in
   macos-*)
@@ -88,6 +114,30 @@ PLIST
     else
       powershell.exe -NoProfile -Command \
         "Compress-Archive -Path '$(cygpath -w "$dir")' -DestinationPath '$(cygpath -w "$asset")'"
+    fi
+    echo "wrote $asset"
+
+    # The setup installer (scripts/installer.iss), when Inno Setup's compiler is found.
+    if iscc_bin="$(find_iscc)"; then
+      setup_stage="$stage/setup"
+      mkdir -p "$setup_stage"
+      cp "$bin_dir/$slug.exe" README.md LICENSE "$setup_stage/"
+      "$bin_dir/$slug.exe" --write-ico "$(cygpath -w "$setup_stage/$slug.ico")"
+      setup_name="$slug-$version-$platform-setup"
+      rm -f "$out/$setup_name.exe"
+      echo "package.sh: building the installer with $iscc_bin"
+      # Keep Git Bash from rewriting the /D options as paths.
+      MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$iscc_bin" /Q \
+        "/DAppVersion=$version" \
+        "/DStageDir=$(cygpath -w "$setup_stage")" \
+        "/DOutputDir=$(cygpath -w "$out")" \
+        "/DOutputName=$setup_name" \
+        "$(cygpath -w "$crate/scripts/installer.iss")"
+      asset="$out/$setup_name.exe"
+      [ -f "$asset" ] || { echo "package.sh: iscc did not write $asset" >&2; exit 1; }
+    else
+      echo "package.sh: warning: Inno Setup (iscc) not found; skipping the setup installer," \
+        "writing only the zip" >&2
     fi
     ;;
   linux-*)

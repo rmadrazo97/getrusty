@@ -11,13 +11,19 @@ fn main() -> eframe::Result {
 }
 
 /// Runs a command-line option before any UI starts and returns its exit code; `None` starts the
-/// app. `--write-iconset <dir>.iconset` writes Rusty's icon for `iconutil` (scripts/package.sh).
+/// app. `--write-iconset <dir>.iconset` writes Rusty's icon for `iconutil` and
+/// `--write-ico <path.ico>` writes it for the Windows installer (scripts/package.sh).
 fn command(args: impl Iterator<Item = OsString>) -> Option<i32> {
     let args: Vec<OsString> = args.skip(1).collect();
-    if args.first()? != "--write-iconset" {
+    let first = args.first()?;
+    let result = if first == "--write-iconset" {
+        rusty_shot::icon::run_iconset(args.into_iter())
+    } else if first == "--write-ico" {
+        rusty_shot::icon::run_ico(args.into_iter())
+    } else {
         return None;
-    }
-    Some(match rusty_shot::icon::run_iconset(args.into_iter()) {
+    };
+    Some(match result {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("rusty-shot: {e}");
@@ -67,5 +73,15 @@ mod tests {
     #[test]
     fn write_iconset_without_a_folder_fails() {
         assert_eq!(command(args(&["rusty-shot", "--write-iconset"])), Some(2));
+    }
+
+    #[test]
+    fn write_ico_writes_the_file_it_is_given() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("rusty-shot.ico");
+        let code = command(args(&["rusty-shot", "--write-ico", path.to_str().unwrap()]));
+        assert_eq!(code, Some(0));
+        assert_eq!(&std::fs::read(&path).unwrap()[..4], &[0, 0, 1, 0]);
+        assert_eq!(command(args(&["rusty-shot", "--write-ico"])), Some(2));
     }
 }

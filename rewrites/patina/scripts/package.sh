@@ -8,9 +8,11 @@
 #   aarch64-apple-darwin      patina-<version>-macos-arm64.zip    (zipped .app)
 #   x86_64-apple-darwin       patina-<version>-macos-x86_64.zip   (zipped .app)
 #   x86_64-pc-windows-msvc    patina-<version>-windows-x86_64.zip (.exe)
+#                             patina-<version>-windows-x86_64-setup.exe (per-user installer)
 #
 # Uses bash, coreutils and tar; on macOS codesign, ditto and iconutil; on Windows 7z or
-# PowerShell. No network access beyond crates.io, no secrets. Files are staged under
+# PowerShell, and Inno Setup 6.3+ (iscc, or $ISCC) for the installer: without it the script
+# warns and writes only the zip. No network access beyond crates.io, no secrets. Files are staged under
 # target/package/ only.
 set -euo pipefail
 
@@ -73,6 +75,29 @@ fi
 
 write_icon() { # <path.png> <size>
   "$ICON_BIN" --write-icon "$1" "$2"
+}
+
+# Inno Setup's compiler: $ISCC if set, else iscc on PATH, else the default install folders.
+find_iscc() {
+  local c
+  if [ -n "${ISCC:-}" ]; then
+    [ -f "$ISCC" ] || command -v "$ISCC" > /dev/null 2>&1 || return 1
+    echo "$ISCC"
+    return 0
+  fi
+  for c in iscc ISCC.exe; do
+    if command -v "$c" > /dev/null 2>&1; then
+      command -v "$c"
+      return 0
+    fi
+  done
+  for c in "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/c/Program Files/Inno Setup 6/ISCC.exe"; do
+    if [ -f "$c" ]; then
+      echo "$c"
+      return 0
+    fi
+  done
+  return 1
 }
 
 case "$PLATFORM" in
@@ -173,6 +198,31 @@ EOF
     else
       powershell.exe -NoProfile -NonInteractive -Command \
         "Compress-Archive -Path '$(to_win "$STAGE")\\*' -DestinationPath '$(to_win "$ASSET")' -Force"
+    fi
+
+    # The setup installer (scripts/installer.iss), when Inno Setup's compiler is found.
+    if ISCC_BIN="$(find_iscc)"; then
+      SETUP_STAGE="$STAGE-setup"
+      rm -rf "$SETUP_STAGE"
+      mkdir -p "$SETUP_STAGE"
+      cp "$BIN" "$SETUP_STAGE/$SLUG.exe"
+      cp LICENSE README.md "$SETUP_STAGE/"
+      "$BIN" --write-ico "$(to_win "$SETUP_STAGE/$SLUG.ico")" || die "cannot write $SLUG.ico"
+      SETUP="$OUT/$NAME-setup.exe"
+      rm -f "$SETUP"
+      echo "package.sh: building the installer with $ISCC_BIN"
+      # Keep Git Bash from rewriting the /D options as paths.
+      MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$ISCC_BIN" /Q \
+        "/DAppVersion=$VERSION" \
+        "/DStageDir=$(to_win "$SETUP_STAGE")" \
+        "/DOutputDir=$(to_win "$OUT")" \
+        "/DOutputName=$NAME-setup" \
+        "$(to_win "$CRATE_DIR/scripts/installer.iss")" || die "iscc failed"
+      [ -f "$SETUP" ] || die "did not write $SETUP"
+      echo "package.sh: wrote $SETUP"
+    else
+      echo "package.sh: warning: Inno Setup (iscc) not found; skipping the setup installer," \
+        "writing only the zip" >&2
     fi
     ;;
 esac
