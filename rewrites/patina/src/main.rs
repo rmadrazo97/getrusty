@@ -13,8 +13,7 @@ fn main() -> ExitCode {
         Some(code) => code,
         None => {
             // macOS: from the dmg (or anywhere outside Applications), install and relaunch.
-            let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-            patina::self_install::at_start(patina::APP_NAME, patina::VERSION, &args);
+            patina::self_install::at_launch(patina::APP_NAME, patina::VERSION);
             app::run()
         }
     }

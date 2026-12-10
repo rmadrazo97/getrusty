@@ -292,6 +292,12 @@ pub fn at_start(app_name: &str, version: &str, args: &[OsString]) {
 #[cfg(not(target_os = "macos"))]
 pub fn at_start(_app_name: &str, _version: &str, _args: &[OsString]) {}
 
+/// [`at_start`] with this process's arguments (without the program name), for `main`.
+pub fn at_launch(app_name: &str, version: &str) {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    at_start(app_name, version, &args);
+}
+
 #[cfg(target_os = "macos")]
 fn parent_name(dest: &Path) -> String {
     dest.parent()
@@ -697,5 +703,36 @@ mod tests {
     fn at_start_does_nothing_outside_a_bundle() {
         // Tests run from target/, never from a .app bundle: this must return, not exit.
         at_start("Test App", "0.2.0", &[]);
+        at_launch("Test App", "0.2.0");
+    }
+
+    #[test]
+    fn an_unreadable_own_version_stays() {
+        let mut i = inputs(Some(dmg()));
+        i.version = "dev";
+        assert_eq!(decide(&i), Decision::Stay);
+    }
+
+    #[test]
+    fn an_older_system_copy_is_replaced_even_when_not_writable() {
+        // Never leave two copies: the install then fails and says so, rather than duplicating.
+        let mut i = inputs(Some(dmg()));
+        i.system_writable = false;
+        i.in_system = copy("/Applications/Test App.app", "0.1.0");
+        assert_eq!(
+            decide(&i),
+            Decision::Install {
+                dest: PathBuf::from("/Applications/Test App.app"),
+                replace: true
+            }
+        );
+        i.in_user = copy("/Users/ana/Applications/Test App.app", "0.1.0");
+        assert_eq!(
+            decide(&i),
+            Decision::Install {
+                dest: PathBuf::from("/Users/ana/Applications/Test App.app"),
+                replace: true
+            }
+        );
     }
 }
