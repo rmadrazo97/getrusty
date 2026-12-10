@@ -69,7 +69,6 @@ export function appTile(app) {
       'div',
       { class: 'tile-body' },
       el('h3', {}, el('a', { class: 'stretched', href: appHref(app) }, app.name)),
-      el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
       el('div', { class: 'tags' }, statusTag(app.status), app.category ? el('span', { class: 'tag category' }, app.category) : null),
     ),
   );
@@ -86,7 +85,6 @@ export function featuredCard(app) {
       { class: 'featured-body' },
       el('p', { class: 'eyebrow' }, 'Featured'),
       el('h2', {}, app.name),
-      el('p', { class: 'alt' }, `Alternative to ${app.alternativeTo}`),
       el('p', { class: 'summary' }, app.summary),
       el(
         'div',

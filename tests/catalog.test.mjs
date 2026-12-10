@@ -6,36 +6,71 @@ import { ROOT } from '../scripts/guardrails.mjs';
 import { downloadLabel } from '../public/js/catalog.js';
 
 const catalog = JSON.parse(await readFile(join(ROOT, 'public/catalog/apps.json'), 'utf8'));
-const maccy = catalog.apps.find((a) => a.slug === 'maccy-alternative');
-const RELEASE = 'https://github.com/rmadrazo97/getrusty/releases/download/maccy-alternative-v0.1.0/maccy-alternative-0.1.0-';
+const patina = catalog.apps.find((a) => a.slug === 'patina');
+const shot = catalog.apps.find((a) => a.slug === 'rusty-shot');
+// Patina keeps its v0.1.0 release assets until a v0.2.0 release exists.
+const PATINA_RELEASE = 'https://github.com/rmadrazo97/getrusty/releases/download/maccy-alternative-v0.1.0/maccy-alternative-0.1.0-';
+const SHOT_RELEASE = 'https://github.com/rmadrazo97/getrusty/releases/download/rusty-shot-v0.2.0/rusty-shot-0.2.0-';
+const OTHER_APPS = /maccy|explain and send|chrome|extension|alternative/i;
 
-test('the Maccy alternative lists the v0.1.0 beta downloads in order', () => {
-  assert.equal(maccy.status, 'beta');
-  assert.deepEqual(maccy.platforms, ['macos', 'windows', 'linux']);
-  assert.equal(maccy.source, 'https://github.com/rmadrazo97/getrusty/tree/main/rewrites/maccy-alternative');
-  assert.deepEqual(maccy.downloads, [
-    { platform: 'macos', url: `${RELEASE}macos-arm64.zip` },
-    { platform: 'macos', url: `${RELEASE}macos-x86_64.zip` },
-    { platform: 'windows', url: `${RELEASE}windows-x86_64.zip` },
-    { platform: 'linux', url: `${RELEASE}linux-x86_64.tar.gz` },
+test('Patina is an original app that lists the v0.1.0 beta downloads in order', () => {
+  assert.equal(patina.name, 'Patina');
+  assert.equal(patina.status, 'beta');
+  assert.equal('alternativeTo' in patina, false);
+  assert.equal(patina.credit, null);
+  assert.deepEqual(patina.platforms, ['macos', 'windows', 'linux']);
+  assert.equal(patina.source, 'https://github.com/rmadrazo97/getrusty/tree/main/rewrites/patina');
+  assert.deepEqual(patina.downloads, [
+    { platform: 'macos', url: `${PATINA_RELEASE}macos-arm64.zip` },
+    { platform: 'macos', url: `${PATINA_RELEASE}macos-x86_64.zip` },
+    { platform: 'windows', url: `${PATINA_RELEASE}windows-x86_64.zip` },
+    { platform: 'linux', url: `${PATINA_RELEASE}linux-x86_64.tar.gz` },
   ]);
 });
 
-test('the Maccy alternative summary describes the beta, not a request', () => {
-  assert.doesNotMatch(maccy.summary, /requested|not built|macOS first/i);
-  assert.match(maccy.summary, /v0\.1\.0 \(beta\) for macOS \(Apple Silicon and Intel\), Windows and Linux/);
-  assert.match(maccy.summary, /unsigned/);
-  assert.match(maccy.summary, /System Settings → Privacy & Security → Open Anyway/);
-  assert.match(maccy.summary, /Maccy alternative/);
+test('the Patina summary describes the clipboard manager and names no other app', () => {
+  for (const feature of [/clipboard manager/, /history/, /search/, /pinning/, /global hotkey/, /paste/, /light, fast/]) {
+    assert.match(patina.summary, feature);
+  }
+  assert.doesNotMatch(patina.summary, OTHER_APPS);
+  assert.doesNotMatch(patina.summary, /requested|not built/i);
+  assert.match(patina.summary, /v0\.1\.0 \(beta\) for macOS \(Apple Silicon and Intel\), Windows and Linux/);
+  assert.match(patina.summary, /unsigned/);
+  assert.match(patina.summary, /System Settings → Privacy & Security → Open Anyway/);
+});
+
+test('Rusty Shot is an original app that lists the four v0.2.0 release assets', () => {
+  assert.equal(shot.name, 'Rusty Shot');
+  assert.equal(shot.status, 'beta');
+  assert.equal('alternativeTo' in shot, false);
+  assert.equal(shot.credit, null);
+  assert.equal(shot.source, 'https://github.com/rmadrazo97/getrusty/tree/main/rewrites/rusty-shot');
+  assert.deepEqual(shot.downloads, [
+    { platform: 'macos', url: `${SHOT_RELEASE}macos-aarch64.zip` },
+    { platform: 'macos', url: `${SHOT_RELEASE}macos-x86_64.zip` },
+    { platform: 'windows', url: `${SHOT_RELEASE}windows-x86_64.zip` },
+    { platform: 'linux', url: `${SHOT_RELEASE}linux-x86_64.tar.gz` },
+  ]);
+});
+
+test('the Rusty Shot summary covers capture, mark-up, copy and save and names no other app', () => {
+  for (const word of [/capture/i, /mark it up/, /copy/, /save/]) assert.match(shot.summary, word);
+  assert.doesNotMatch(shot.summary, OTHER_APPS);
+});
+
+test('no entry has an alternativeTo field', () => {
+  for (const app of catalog.apps) assert.equal('alternativeTo' in app, false, app.slug);
 });
 
 test('each download gets a distinct label; macOS ones name the chip', () => {
-  const labels = maccy.downloads.map(downloadLabel);
-  assert.deepEqual(labels, [
-    'Download for macOS (Apple Silicon)',
-    'Download for macOS (Intel)',
-    'Download for Windows',
-    'Download for Linux',
-  ]);
-  assert.equal(new Set(labels).size, labels.length);
+  for (const app of [patina, shot]) {
+    const labels = app.downloads.map(downloadLabel);
+    assert.deepEqual(labels, [
+      'Download for macOS (Apple Silicon)',
+      'Download for macOS (Intel)',
+      'Download for Windows',
+      'Download for Linux',
+    ]);
+    assert.equal(new Set(labels).size, labels.length);
+  }
 });

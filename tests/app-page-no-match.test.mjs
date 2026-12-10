@@ -6,11 +6,11 @@ import { catalogResponse, installDom, until } from './helpers/fake-dom.mjs';
 import { appPageDom } from './helpers/app-page-dom.mjs';
 
 const { document } = installDom({
-  search: '?app=maccy-alternative',
+  search: '?app=patina',
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
 });
 appPageDom(document);
-const app = (await (await catalogResponse()).json()).apps.find((a) => a.slug === 'maccy-alternative');
+const app = (await (await catalogResponse()).json()).apps.find((a) => a.slug === 'patina');
 await import('../public/js/app-page.js');
 
 const head = document.getElementById('app-head');

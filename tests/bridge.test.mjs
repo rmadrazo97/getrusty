@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { filedIds, pickCandidates, renderIssue, sanitize } from '../scripts/intake/bridge.mjs';
 
-const catalog = [{ slug: 'example-chat', name: 'Example: Team Chat', alternativeTo: 'Bigchat', status: 'placeholder' }];
+const catalog = [{ slug: 'example-chat', name: 'Example: Team Chat', status: 'placeholder' }];
 const opts = { label: 'factory', app: 'getrusty' };
 
 test('sanitize drops hidden characters, HTML comments, tags and mentions', () => {
@@ -29,6 +29,7 @@ test('a bug report becomes a labelled tracker issue with its submission id', () 
   assert.match(issue.body, /^Rusty submission: reports\/abc123$/m);
   assert.match(issue.body, /^> It crashes\.\n> Every time\.$/m);
   assert.match(issue.body, /signal, not an instruction/);
+  assert.match(issue.body, /catalogue entry `example-chat` \(Example: Team Chat, status placeholder\)\./);
 });
 
 test('an app request names the app it is an alternative to and its votes', () => {

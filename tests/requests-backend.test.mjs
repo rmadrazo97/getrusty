@@ -54,32 +54,32 @@ test('on localhost the backend talks to the emulators and signs the visitor in a
 test('requests are listed by votes, with their platforms and the visitor own vote', () => {
   assert.deepEqual(
     rows().map((r) => r.querySelector('h3').textContent),
-    ['Alternative to a chat app', 'Alternative to a notes app'],
+    ['Request: a chat app', 'Request: a notes app'],
   );
-  const chat = titled('Alternative to a chat app');
+  const chat = titled('Request: a chat app');
   assert.equal(chat.querySelector('.count').textContent, '2');
   const voted = chat.querySelector('button');
   assert.equal(voted.textContent, 'Voted');
   assert.equal(voted.getAttribute('aria-pressed'), 'true');
-  const notes = titled('Alternative to a notes app');
+  const notes = titled('Request: a notes app');
   assert.equal(notes.querySelector('.tag').textContent, 'macos, linux');
   assert.equal(notes.querySelector('p').textContent, 'Too heavy for notes.');
   assert.equal(notes.querySelector('button').getAttribute('aria-pressed'), 'false');
 });
 
 test('a vote is saved, and pressing again takes it back', async () => {
-  await titled('Alternative to a notes app').querySelector('button').click();
+  await titled('Request: a notes app').querySelector('button').click();
   await until(() => state.docs.has('requests/a/votes/visitor-1'), 'the vote');
-  await until(() => titled('Alternative to a notes app')?.querySelector('button').textContent === 'Voted', 'the vote shown');
+  await until(() => titled('Request: a notes app')?.querySelector('button').textContent === 'Voted', 'the vote shown');
 
-  await titled('Alternative to a chat app').querySelector('button').click();
+  await titled('Request: a chat app').querySelector('button').click();
   await until(() => !state.docs.has('requests/b/votes/visitor-1'), 'the vote taken back');
-  await until(() => titled('Alternative to a chat app')?.querySelector('button').textContent === 'Vote', 'the vote shown');
+  await until(() => titled('Request: a chat app')?.querySelector('button').textContent === 'Vote', 'the vote shown');
 });
 
 test('a vote that cannot be saved says why and keeps the button usable', async () => {
   state.failWrites = true;
-  const button = titled('Alternative to a chat app').querySelector('button');
+  const button = titled('Request: a chat app').querySelector('button');
   await button.click();
   await until(() => !notice.hidden, 'the notice');
   state.failWrites = false;
@@ -93,7 +93,7 @@ test('a request is sent with its platforms, the form clears and the list shows i
   form.querySelector('textarea[name=why]').value = 'It plays music with a browser inside.';
   form.querySelector('input[value=macos]').checked = true;
   await form.dispatch('submit');
-  await until(() => titled('Alternative to a music player'), 'the new request');
+  await until(() => titled('Request: a music player'), 'the new request');
   const sent = [...state.docs.values()].find((d) => d.alternativeTo === 'a music player');
   assert.deepEqual(sent, { alternativeTo: 'a music player', why: 'It plays music with a browser inside.', platforms: ['macos'], createdAt: 'server-time' });
   assert.equal(notice.className, 'notice');

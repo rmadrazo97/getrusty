@@ -9,18 +9,18 @@ import { appPageDom, hostingFetch } from './helpers/app-page-dom.mjs';
 register('./helpers/firebase-hooks.mjs', import.meta.url);
 const { state } = await import('./helpers/fake-firebase.mjs');
 
-const { document } = installDom({ search: '?app=maccy-alternative', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' });
+const { document } = installDom({ search: '?app=patina', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' });
 // The browser refuses the chip hint: the page must still render, with the chip unknown.
 globalThis.navigator.userAgentData.getHighEntropyValues = async () => {
   throw new Error('not allowed');
 };
 globalThis.fetch = hostingFetch;
-state.docs.set('reports/r1', { app: 'maccy-alternative', kind: 'bug', title: 'Crash on paste', details: 'It quits when I paste an image.' });
-state.docs.set('reports/r2', { app: 'maccy-alternative', kind: 'feature', title: 'Pinned items', details: 'Keep some entries at the top.' });
+state.docs.set('reports/r1', { app: 'patina', kind: 'bug', title: 'Crash on paste', details: 'It quits when I paste an image.' });
+state.docs.set('reports/r2', { app: 'patina', kind: 'feature', title: 'Pinned items', details: 'Keep some entries at the top.' });
 state.docs.set('reports/r3', { app: 'example-notes', kind: 'bug', title: 'Other app', details: 'Not listed on this page.' });
 
 appPageDom(document);
-const app = (await (await catalogResponse()).json()).apps.find((a) => a.slug === 'maccy-alternative');
+const app = (await (await catalogResponse()).json()).apps.find((a) => a.slug === 'patina');
 await import('../public/js/app-page.js');
 
 const head = document.getElementById('app-head');
@@ -64,7 +64,7 @@ test('a bug report is sent with its version and OS, then listed', async () => {
   await until(() => reports.querySelectorAll('.row').length === 3, 'the new report');
   const sent = [...state.docs.values()].find((d) => d.title === 'History is empty');
   assert.deepEqual(sent, {
-    app: 'maccy-alternative',
+    app: 'patina',
     kind: 'bug',
     title: 'History is empty',
     details: 'After a restart the clipboard history is gone.',
@@ -85,5 +85,5 @@ test('a feature request is sent without version or OS', async () => {
   await form.dispatch('submit');
   await until(() => reports.querySelectorAll('.row').length === 4, 'the new request');
   const sent = [...state.docs.values()].find((d) => d.title === 'Search history');
-  assert.deepEqual(sent, { app: 'maccy-alternative', kind: 'feature', title: 'Search history', details: 'Let me type to filter the list.', createdAt: 'server-time' });
+  assert.deepEqual(sent, { app: 'patina', kind: 'feature', title: 'Search history', details: 'Let me type to filter the list.', createdAt: 'server-time' });
 });
