@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <!-- Rusty's procedural wallpaper: weathered rusted steel, drawn only with SVG noise filters. -->
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b1a0e"/>
+      <stop offset="0.55" stop-color="#2a130a"/>
+      <stop offset="1" stop-color="#1a0d08"/>
+    </linearGradient>
+    <!-- Broad oxide patches: low-frequency noise mapped to rust brown, its red channel as alpha. -->
+    <filter id="patches" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.0035 0.005" numOctaves="3" seed="11"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.353  0 0 0 0 0.149  0 0 0 0 0.071  2.4 0 0 0 -0.95"/>
+    </filter>
+    <!-- Brighter scale: mid-frequency noise mapped to rust and burnt orange. -->
+    <filter id="scale" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="3" seed="4"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.612  0 0 0 0 0.290  0 0 0 0 0.122  0 2.6 0 0 -1.45"/>
+    </filter>
+    <!-- Fine grain over everything, in pale scale at a low alpha. -->
+    <filter id="grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="2"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.788  0 0 0 0 0.647  0 0 0 0 0.541  0 0 1.2 0 -0.62"/>
+    </filter>
+    <!-- Pits: high-frequency turbulence cut to a few hard dark spots. -->
+    <filter id="pits" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="turbulence" baseFrequency="0.045" numOctaves="2" seed="23"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.102  0 0 0 0 0.051  0 0 0 0 0.031  -3 0 0 0 0.55"/>
+      <feGaussianBlur stdDeviation="0.6"/>
+    </filter>
+    <!-- Streaks: noise stretched vertically, like runs of oxide down a steel sheet. -->
+    <filter id="streaks" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.06 0.0015" numOctaves="2" seed="8"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.478  0 0 0 0 0.204  0 0 0 0 0.086  0 0 2.2 0 -1.05"/>
+    </filter>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#b8642c" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#b8642c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#base)"/>
+  <rect width="1600" height="1000" filter="url(#patches)"/>
+  <rect width="1600" height="1000" filter="url(#streaks)"/>
+  <rect width="1600" height="1000" filter="url(#scale)"/>
+  <ellipse cx="1180" cy="260" rx="520" ry="360" fill="url(#glow)"/>
+  <ellipse cx="300" cy="820" rx="420" ry="260" fill="url(#glow)"/>
+  <rect width="1600" height="1000" filter="url(#pits)"/>
+  <rect width="1600" height="1000" filter="url(#grain)"/>
+</svg>

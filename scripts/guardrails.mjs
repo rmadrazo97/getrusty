@@ -99,12 +99,12 @@ export function checkCatalog(data) {
   return problems;
 }
 
-/** Problems found in the repo's text files and images. */
-export async function checkTree(alternatives) {
+/** Problems found in the text files and images under `root` (the repo by default). */
+export async function checkTree(alternatives, root = ROOT) {
   const problems = [];
   const inRust = alternatives.map((a) => new RegExp(`${escape(a)}\\s+in\\s+rust`, 'i'));
-  for (const path of await walk()) {
-    const rel = relative(ROOT, path).split('\\').join('/');
+  for (const path of await walk(root)) {
+    const rel = relative(root, path).split('\\').join('/');
     const ext = extname(path).toLowerCase();
     if (IMAGE_EXT.has(ext) && !(rel.startsWith('public/brand/') || rel === 'public/favicon.svg')) {
       problems.push(`${rel}: images belong in public/brand/ and must be Rusty's own (no other apps' logos)`);
