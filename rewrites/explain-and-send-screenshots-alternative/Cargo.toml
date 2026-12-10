@@ -2,7 +2,7 @@
 name = "explain-and-send-screenshots-alternative"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.92"
 license = "MIT"
 description = "Explain and Send Screenshots alternative: capture, mark up and send screenshots (native Rust, part of Rusty)"
 publish = false
@@ -15,18 +15,13 @@ path = "src/lib.rs"
 name = "explain-and-send-screenshots-alternative"
 path = "src/main.rs"
 
-# Package-time icon helper; `test = true` so `cargo test` runs its unit test.
-[[example]]
-name = "iconset"
-test = true
-
 [dependencies]
 ab_glyph = "0.2"
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 directories = "6"
-eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
-epaint_default_fonts = "0.33"
+eframe = { version = "0.34.2", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+epaint_default_fonts = "0.34.2"
 global-hotkey = "0.7"
 image = { version = "0.25", default-features = false, features = ["png"] }
 resvg = { version = "0.45", default-features = false }

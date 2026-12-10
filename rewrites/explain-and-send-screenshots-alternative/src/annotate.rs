@@ -87,6 +87,8 @@ pub struct Document {
     pub height: u32,
     pub shapes: Vec<Shape>,
     pub crop: Option<PixelRect>,
+    /// Image pixels per logical point of the display it was captured on (2.0 at 200%).
+    pub scale: f32,
 }
 
 impl Document {
@@ -96,7 +98,19 @@ impl Document {
             height,
             shapes: Vec::new(),
             crop: None,
+            scale: 1.0,
         }
+    }
+
+    /// The same document for an image captured at display `scale` (1.0 when not finite or
+    /// not positive).
+    pub fn with_scale(mut self, scale: f32) -> Self {
+        self.scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        self
     }
 
     /// The area the export covers: the crop clipped to the image, or the whole image.
@@ -294,6 +308,14 @@ mod tests {
         assert_eq!(h.doc().crop, None);
         h.undo();
         assert_eq!(h.doc().crop, Some(first));
+    }
+
+    #[test]
+    fn document_keeps_a_valid_display_scale() {
+        assert_eq!(Document::new(4, 4).scale, 1.0);
+        assert_eq!(Document::new(4, 4).with_scale(2.0).scale, 2.0);
+        assert_eq!(Document::new(4, 4).with_scale(0.0).scale, 1.0);
+        assert_eq!(Document::new(4, 4).with_scale(f32::NAN).scale, 1.0);
     }
 
     #[test]

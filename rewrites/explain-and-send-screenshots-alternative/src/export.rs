@@ -23,9 +23,25 @@ pub fn font() -> &'static FontRef<'static> {
     })
 }
 
-/// Side of the square blocks a pixelate region is divided into.
-pub fn pixelate_block(rect: PixelRect) -> u32 {
-    (rect.w.min(rect.h) / 12).max(8)
+/// Smallest pixelate block side, in logical points of the display.
+pub const MIN_PIXELATE_POINTS: f32 = 16.0;
+
+/// Smallest side, in image pixels, of the blocks a pixelate region is divided into: at least
+/// [`MIN_PIXELATE_POINTS`] times the display `scale` (16 px at 100%, 32 px at 200%), larger for
+/// big regions.
+pub fn pixelate_block(rect: PixelRect, scale: f32) -> u32 {
+    let min = (MIN_PIXELATE_POINTS * scale.max(1.0)).ceil() as u32;
+    (rect.w.min(rect.h) / 12).max(min)
+}
+
+/// Splits `len` pixels from `start` into blocks of at least `block` pixels: `len / block` equal
+/// parts (one when `len` is shorter), so no thin leftover is left at the end. Returns the
+/// block edges, from `start` to `start + len`.
+pub fn block_edges(start: u32, len: u32, block: u32) -> Vec<u32> {
+    let n = (len / block.max(1)).max(1) as u64;
+    (0..=n)
+        .map(|i| start + (len as u64 * i / n) as u32)
+        .collect()
 }
 
 /// Renders every shape in z-order onto a copy of `base`. With `apply_crop`, the result is
@@ -35,7 +51,7 @@ pub fn render(base: &RgbaImage, doc: &Document, apply_crop: bool) -> RgbaImage {
         return base.clone();
     };
     for shape in &doc.shapes {
-        draw_shape(&mut pm, shape);
+        draw_shape(&mut pm, shape, doc.scale);
     }
     let img = from_pixmap(&pm);
     if !apply_crop {
@@ -180,7 +196,7 @@ fn stroke(width: f32) -> Stroke {
     }
 }
 
-fn draw_shape(pm: &mut Pixmap, shape: &Shape) {
+fn draw_shape(pm: &mut Pixmap, shape: &Shape, scale: f32) {
     let width = shape.width;
     match &shape.kind {
         ShapeKind::Arrow { from, to } => {
@@ -252,7 +268,7 @@ fn draw_shape(pm: &mut Pixmap, shape: &Shape) {
             }
         }
         ShapeKind::Text { pos, text } => draw_text(pm, text, *pos, width, shape.color),
-        ShapeKind::Pixelate { rect } => pixelate(pm, *rect),
+        ShapeKind::Pixelate { rect } => pixelate(pm, *rect, scale),
     }
 }
 
@@ -306,41 +322,39 @@ fn draw_text(pm: &mut Pixmap, text: &str, pos: Pt, width: f32, color: Rgba) {
 }
 
 /// Replaces each block of `rect` with the block's average colour, on the pixels composited so
-/// far. The original pixels are gone afterwards.
-fn pixelate(pm: &mut Pixmap, rect: PixelRect) {
+/// far. Blocks cover the whole region (edge blocks are widened rather than left thin), so every
+/// pixel of it is replaced and the original pixels are gone afterwards.
+fn pixelate(pm: &mut Pixmap, rect: PixelRect, scale: f32) {
     let full = PixelRect::new(0, 0, pm.width(), pm.height());
     let Some(r) = rect.intersect(&full) else {
         return;
     };
-    let block = pixelate_block(rect);
+    let block = pixelate_block(rect, scale);
+    let xs = block_edges(r.x, r.w, block);
+    let ys = block_edges(r.y, r.h, block);
     let stride = pm.width() as usize;
     let data = pm.data_mut();
-    let mut by = r.y;
-    while by < r.bottom() {
-        let bh = block.min(r.bottom() - by);
-        let mut bx = r.x;
-        while bx < r.right() {
-            let bw = block.min(r.right() - bx);
+    for rows in ys.windows(2) {
+        for cols in xs.windows(2) {
+            let (y0, y1, x0, x1) = (rows[0], rows[1], cols[0], cols[1]);
             let mut sum = [0u64; 4];
-            for y in by..by + bh {
-                for x in bx..bx + bw {
+            for y in y0..y1 {
+                for x in x0..x1 {
                     let i = (y as usize * stride + x as usize) * 4;
                     for k in 0..4 {
                         sum[k] += data[i + k] as u64;
                     }
                 }
             }
-            let n = (bw * bh) as u64;
+            let n = ((x1 - x0) * (y1 - y0)) as u64;
             let avg = sum.map(|s| ((s + n / 2) / n) as u8);
-            for y in by..by + bh {
-                for x in bx..bx + bw {
+            for y in y0..y1 {
+                for x in x0..x1 {
                     let i = (y as usize * stride + x as usize) * 4;
                     data[i..i + 4].copy_from_slice(&avg);
                 }
             }
-            bx += bw;
         }
-        by += bh;
     }
 }
 
@@ -373,8 +387,7 @@ mod tests {
     fn pixelate_destroys_the_original_pixels() {
         let base = noisy(96, 64);
         let region = PixelRect::new(8, 16, 48, 40);
-        let block = pixelate_block(region);
-        assert_eq!(block, 8);
+        assert_eq!(pixelate_block(region, 1.0), 16);
         let mut doc = Document::new(96, 64);
         doc.shapes.push(Shape::new(
             ShapeKind::Pixelate { rect: region },
@@ -384,32 +397,80 @@ mod tests {
         let out = decode(&export_png(&base, &doc).unwrap());
         assert_eq!(out.dimensions(), base.dimensions());
 
-        let mut by = region.y;
-        while by < region.bottom() {
-            let mut bx = region.x;
-            while bx < region.right() {
-                let first = out.get_pixel(bx, by);
+        let xs = block_edges(region.x, region.w, 16);
+        let ys = block_edges(region.y, region.h, 16);
+        assert_eq!(xs, vec![8, 24, 40, 56]);
+        assert_eq!(ys, vec![16, 36, 56]);
+        for rows in ys.windows(2) {
+            for cols in xs.windows(2) {
+                let first = out.get_pixel(cols[0], rows[0]);
                 let mut differs = false;
-                for y in by..(by + block).min(region.bottom()) {
-                    for x in bx..(bx + block).min(region.right()) {
-                        assert_eq!(
-                            out.get_pixel(x, y),
-                            first,
-                            "block at ({bx},{by}) not uniform"
-                        );
+                for y in rows[0]..rows[1] {
+                    for x in cols[0]..cols[1] {
+                        assert_eq!(out.get_pixel(x, y), first, "block at {cols:?},{rows:?}");
                         differs |= out.get_pixel(x, y) != base.get_pixel(x, y);
                     }
                 }
-                assert!(differs, "block at ({bx},{by}) kept its original pixels");
-                bx += block;
+                assert!(
+                    differs,
+                    "block at {cols:?},{rows:?} kept its original pixels"
+                );
             }
-            by += block;
         }
         for (x, y, px) in out.enumerate_pixels() {
             let inside =
                 x >= region.x && x < region.right() && y >= region.y && y < region.bottom();
             if !inside {
                 assert_eq!(px, base.get_pixel(x, y), "pixel ({x},{y}) outside changed");
+            }
+        }
+    }
+
+    /// Red grows with x and green with y, so a pixel on a block's edge never equals the
+    /// block's average.
+    fn gradient(w: u32, h: u32) -> RgbaImage {
+        RgbaImage::from_fn(w, h, |x, y| Px([(x * 4) as u8, (y * 4) as u8, 90, 255]))
+    }
+
+    #[test]
+    fn pixelate_leaves_no_edge_pixel_unchanged() {
+        let base = gradient(64, 64);
+        // 50 x 37 is not a multiple of the block size: the old blocks left thin edge strips.
+        let region = PixelRect::new(3, 5, 50, 37);
+        for scale in [1.0, 1.5, 2.0] {
+            let min = (16.0 * scale) as u32;
+            let mut doc = Document::new(64, 64).with_scale(scale);
+            doc.shapes.push(Shape::new(
+                ShapeKind::Pixelate { rect: region },
+                DEFAULT_COLOR,
+                4.0,
+            ));
+            let out = export(&base, &doc);
+            for y in region.y..region.bottom() {
+                for x in region.x..region.right() {
+                    let edge = x == region.x
+                        || x == region.right() - 1
+                        || y == region.y
+                        || y == region.bottom() - 1;
+                    if edge {
+                        assert_ne!(
+                            out.get_pixel(x, y),
+                            base.get_pixel(x, y),
+                            "edge pixel ({x},{y}) kept its value at scale {scale}"
+                        );
+                    }
+                }
+            }
+            // Every block is at least 16 points times the scale, or the whole side.
+            let block = pixelate_block(region, scale);
+            assert!(block >= min);
+            for (start, len) in [(region.x, region.w), (region.y, region.h)] {
+                let edges = block_edges(start, len, block);
+                assert_eq!(*edges.first().unwrap(), start);
+                assert_eq!(*edges.last().unwrap(), start + len);
+                for pair in edges.windows(2) {
+                    assert!(pair[1] - pair[0] >= block.min(len), "{pair:?} at {scale}");
+                }
             }
         }
     }
@@ -437,12 +498,12 @@ mod tests {
         ));
         let out = export(&base, &doc);
         assert_ne!(out, only_text);
-        // 64 / 12 = 5 < 8, so 8 px blocks; every block is uniform.
-        for by in (0..64).step_by(8) {
-            for bx in (0..64).step_by(8) {
+        // 64 / 12 = 5 < 16, so 16 px blocks; every block is uniform.
+        for by in (0..64).step_by(16) {
+            for bx in (0..64).step_by(16) {
                 let c = out.get_pixel(bx, by);
-                for y in by..by + 8 {
-                    for x in bx..bx + 8 {
+                for y in by..by + 16 {
+                    for x in bx..bx + 16 {
                         assert_eq!(out.get_pixel(x, y), c);
                     }
                 }
@@ -451,9 +512,15 @@ mod tests {
     }
 
     #[test]
-    fn large_regions_use_larger_blocks() {
-        assert_eq!(pixelate_block(PixelRect::new(0, 0, 600, 240)), 20);
-        assert_eq!(pixelate_block(PixelRect::new(0, 0, 50, 50)), 8);
+    fn blocks_scale_with_the_display_and_the_region() {
+        assert_eq!(pixelate_block(PixelRect::new(0, 0, 600, 240), 1.0), 20);
+        assert_eq!(pixelate_block(PixelRect::new(0, 0, 50, 50), 1.0), 16);
+        assert_eq!(pixelate_block(PixelRect::new(0, 0, 50, 50), 1.5), 24);
+        assert_eq!(pixelate_block(PixelRect::new(0, 0, 50, 50), 2.0), 32);
+        assert_eq!(pixelate_block(PixelRect::new(0, 0, 50, 50), 0.5), 16);
+        assert_eq!(block_edges(10, 50, 16), vec![10, 26, 43, 60]);
+        assert_eq!(block_edges(0, 10, 16), vec![0, 10]);
+        assert_eq!(block_edges(0, 32, 16), vec![0, 16, 32]);
     }
 
     #[test]

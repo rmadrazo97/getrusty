@@ -2,17 +2,19 @@
 //! cursor position is unknown (for example on Wayland). On macOS, checks Screen Recording access
 //! first.
 
-use crate::geometry::physical_to_logical;
+use crate::geometry::MonitorRect;
 use image::RgbaImage;
+
+/// True where the OS measures the desktop (monitor positions and sizes) in points rather than
+/// physical pixels: macOS. Windows and X11 use physical pixels.
+pub const DESKTOP_IN_POINTS: bool = cfg!(target_os = "macos");
 
 /// A captured monitor.
 pub struct Captured {
     /// Physical pixels.
     pub image: RgbaImage,
-    /// Monitor position in logical points.
-    pub origin: (f32, f32),
-    /// Monitor size in logical points.
-    pub size: (f32, f32),
+    /// The monitor, in desktop units (see [`DESKTOP_IN_POINTS`]).
+    pub monitor: MonitorRect,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,21 +45,19 @@ fn classify<T>(result: Result<T, String>, macos: bool) -> Result<T, CaptureError
     })
 }
 
-/// A monitor's origin and size in logical points, from what `xcap` reports. macOS reports
-/// monitors in points; Windows and X11 in physical pixels.
-fn monitor_points(
-    (x, y): (f32, f32),
-    (w, h): (f32, f32),
-    scale: f32,
-    macos: bool,
-) -> ((f32, f32), (f32, f32)) {
-    if macos {
-        ((x, y), (w, h))
-    } else {
-        (
-            (physical_to_logical(x, scale), physical_to_logical(y, scale)),
-            (physical_to_logical(w, scale), physical_to_logical(h, scale)),
-        )
+/// The monitor as `xcap` reports it, kept in desktop units (no conversion here: the window
+/// placement converts once, with the window's own scale).
+fn monitor_rect((x, y): (i32, i32), (w, h): (u32, u32), scale: f32) -> MonitorRect {
+    MonitorRect {
+        x: x as f32,
+        y: y as f32,
+        w: w as f32,
+        h: h as f32,
+        scale: if scale.is_finite() {
+            scale.max(0.1)
+        } else {
+            1.0
+        },
     }
 }
 
@@ -77,17 +77,15 @@ fn capture_inner() -> Result<Captured, String> {
     if image.width() == 0 || image.height() == 0 {
         return Err("the captured image is empty".into());
     }
-    let scale = monitor.scale_factor().unwrap_or(1.0).max(0.1);
-    let x = monitor.x().unwrap_or(0) as f32;
-    let y = monitor.y().unwrap_or(0) as f32;
-    let w = monitor.width().unwrap_or(image.width()) as f32;
-    let h = monitor.height().unwrap_or(image.height()) as f32;
-    let (origin, size) = monitor_points((x, y), (w, h), scale, cfg!(target_os = "macos"));
-    Ok(Captured {
-        image,
-        origin,
-        size,
-    })
+    let monitor = monitor_rect(
+        (monitor.x().unwrap_or(0), monitor.y().unwrap_or(0)),
+        (
+            monitor.width().unwrap_or(image.width()),
+            monitor.height().unwrap_or(image.height()),
+        ),
+        monitor.scale_factor().unwrap_or(1.0),
+    );
+    Ok(Captured { image, monitor })
 }
 
 /// The global cursor position in the units `xcap::Monitor::from_point` expects.
@@ -194,12 +192,15 @@ mod tests {
     }
 
     #[test]
-    fn monitor_geometry_is_converted_to_points() {
-        let (origin, size) = monitor_points((3024.0, 0.0), (3024.0, 1964.0), 2.0, false);
-        assert_eq!(origin, (1512.0, 0.0));
-        assert_eq!(size, (1512.0, 982.0));
-        let (origin, size) = monitor_points((1512.0, 0.0), (1512.0, 982.0), 2.0, true);
-        assert_eq!(origin, (1512.0, 0.0));
-        assert_eq!(size, (1512.0, 982.0));
+    fn monitor_geometry_stays_in_desktop_units() {
+        let m = monitor_rect((-1920, 0), (1920, 1080), 1.0);
+        assert_eq!(
+            (m.x, m.y, m.w, m.h, m.scale),
+            (-1920.0, 0.0, 1920.0, 1080.0, 1.0)
+        );
+        let m = monitor_rect((3840, 0), (3840, 2160), 2.0);
+        assert_eq!((m.x, m.w, m.scale), (3840.0, 3840.0, 2.0));
+        assert_eq!(monitor_rect((0, 0), (1, 1), 0.0).scale, 0.1);
+        assert_eq!(monitor_rect((0, 0), (1, 1), f32::NAN).scale, 1.0);
     }
 }

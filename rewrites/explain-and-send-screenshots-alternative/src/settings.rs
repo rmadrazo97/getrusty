@@ -44,6 +44,56 @@ pub fn save_folder_from(pictures: Option<PathBuf>, home: Option<PathBuf>) -> Pat
     }
 }
 
+/// The user's home folder, as the OS reports it.
+pub fn home_dir() -> Option<PathBuf> {
+    directories::UserDirs::new().map(|u| u.home_dir().to_path_buf())
+}
+
+/// Turns a save folder typed by the user into a full path: `~` alone or a leading `~/` (also
+/// `~\` on Windows) is replaced by `home`. Empty and relative folders are refused with a
+/// message saying why, as are `~` paths when the home folder is unknown.
+pub fn resolve_save_folder(input: &str, home: Option<&Path>) -> Result<PathBuf, String> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Err("Choose a save folder.".into());
+    }
+    let rest = if input == "~" {
+        Some("")
+    } else {
+        let windows_sep = if cfg!(windows) { "~\\" } else { "~/" };
+        input
+            .strip_prefix("~/")
+            .or_else(|| input.strip_prefix(windows_sep))
+    };
+    let path = match rest {
+        Some(rest) => {
+            let home = home.ok_or("The save folder starts with ~, but the home folder is unknown. Type the full path instead.")?;
+            if rest.is_empty() {
+                home.to_path_buf()
+            } else {
+                home.join(rest)
+            }
+        }
+        None => PathBuf::from(input),
+    };
+    if !path.is_absolute() {
+        return Err(format!(
+            "The save folder \"{input}\" is a relative path. Type a full path, such as {}, or one starting with ~.",
+            example_folder().display()
+        ));
+    }
+    Ok(path)
+}
+
+/// An example full save folder for messages.
+fn example_folder() -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(r"C:\Users\you\Pictures\Screenshots")
+    } else {
+        PathBuf::from("/home/you/Pictures/Screenshots")
+    }
+}
+
 /// `<platform config dir>/settings.toml`: `~/Library/Application Support/...` on macOS,
 /// `%APPDATA%\...` on Windows and `$XDG_CONFIG_HOME/...` on Linux.
 pub fn config_path() -> Option<PathBuf> {
@@ -69,17 +119,28 @@ pub fn load_from(path: &Path) -> (Settings, Option<String>) {
     };
     match toml::from_str::<Settings>(&text) {
         Ok(mut s) => {
+            let mut warnings = Vec::new();
+            let folder = s.save_folder.to_string_lossy().into_owned();
+            match resolve_save_folder(&folder, home_dir().as_deref()) {
+                Ok(p) => s.save_folder = p,
+                Err(e) => {
+                    s.save_folder = default_save_folder();
+                    warnings.push(format!(
+                        "{e} Found in {}; using {}.",
+                        path.display(),
+                        s.save_folder.display()
+                    ));
+                }
+            }
             if let Err(e) = parse_hotkey(&s.hotkey) {
                 let bad = std::mem::replace(&mut s.hotkey, DEFAULT_HOTKEY.to_string());
-                return (
-                    s,
-                    Some(format!(
-                        "The hotkey \"{bad}\" in {} is not valid ({e}). Using {DEFAULT_HOTKEY}.",
-                        path.display()
-                    )),
-                );
+                warnings.push(format!(
+                    "The hotkey \"{bad}\" in {} is not valid ({e}). Using {DEFAULT_HOTKEY}.",
+                    path.display()
+                ));
             }
-            (s, None)
+            let warning = (!warnings.is_empty()).then(|| warnings.join(" "));
+            (s, warning)
         }
         Err(e) => (
             Settings::default(),
@@ -250,11 +311,77 @@ mod tests {
     fn invalid_stored_hotkey_falls_back_with_a_warning() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
-        std::fs::write(&path, "hotkey = \"Banana\"\nsave_folder = \"/tmp/x\"\n").unwrap();
+        let shots = dir.path().join("x");
+        std::fs::write(
+            &path,
+            format!("hotkey = \"Banana\"\nsave_folder = '{}'\n", shots.display()),
+        )
+        .unwrap();
         let (s, warning) = load_from(&path);
         assert_eq!(s.hotkey, DEFAULT_HOTKEY);
-        assert_eq!(s.save_folder, PathBuf::from("/tmp/x"));
+        assert_eq!(s.save_folder, shots);
         assert!(warning.unwrap().contains("Banana"));
+    }
+
+    #[test]
+    fn tilde_save_folder_expands_to_home() {
+        let home = std::env::temp_dir().join("home-of-you");
+        assert_eq!(resolve_save_folder("~", Some(&home)), Ok(home.clone()));
+        assert_eq!(
+            resolve_save_folder(" ~/Pictures/Shots ", Some(&home)),
+            Ok(home.join("Pictures/Shots"))
+        );
+        if cfg!(windows) {
+            assert_eq!(
+                resolve_save_folder(r"~\Shots", Some(&home)),
+                Ok(home.join("Shots"))
+            );
+        }
+        let err = resolve_save_folder("~/Shots", None).unwrap_err();
+        assert!(err.contains("home folder is unknown"), "{err}");
+        // `~name` is not the home folder: it is a relative path.
+        assert!(resolve_save_folder("~other/Shots", Some(&home)).is_err());
+    }
+
+    #[test]
+    fn relative_save_folder_is_refused() {
+        let home = std::env::temp_dir();
+        for bad in ["Shots", "./Shots", "../Pictures", "Pictures/Screenshots"] {
+            let err = resolve_save_folder(bad, Some(&home)).unwrap_err();
+            assert!(
+                err.contains("relative path") && err.contains(bad) && err.contains("full path"),
+                "{bad}: {err}"
+            );
+        }
+        assert_eq!(
+            resolve_save_folder("  ", Some(&home)),
+            Err("Choose a save folder.".to_string())
+        );
+        let full = home.join("Shots");
+        assert_eq!(
+            resolve_save_folder(&full.display().to_string(), None),
+            Ok(full)
+        );
+    }
+
+    #[test]
+    fn stored_folders_are_expanded_or_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "save_folder = \"~/Shots\"\n").unwrap();
+        let (s, warning) = load_from(&path);
+        assert_eq!(warning, None);
+        assert_eq!(s.save_folder, home_dir().unwrap().join("Shots"));
+
+        std::fs::write(&path, "hotkey = \"Nope\"\nsave_folder = \"shots\"\n").unwrap();
+        let (s, warning) = load_from(&path);
+        let warning = warning.unwrap();
+        assert_eq!(s.save_folder, default_save_folder());
+        assert_eq!(s.hotkey, DEFAULT_HOTKEY);
+        assert!(
+            warning.contains("relative path") && warning.contains("Nope"),
+            "{warning}"
+        );
     }
 
     #[test]

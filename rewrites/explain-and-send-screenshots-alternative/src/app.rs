@@ -3,17 +3,18 @@
 //!
 //! Idle: nothing repaints continuously. Tray, hotkey and capture events send a message on a
 //! channel, then call `request_repaint()` (and show the window when needed), so the hidden
-//! window wakes only for them.
+//! window wakes only for them. Messages are handled in [`eframe::App::logic`], which eframe
+//! also runs while the window is hidden (on Windows too), so a hidden window can show itself.
 
 use crate::actions::{self, EditorAction, Key, Mods};
 use crate::annotate::{
     DEFAULT_COLOR, DEFAULT_WIDTH, Document, HIGHLIGHTER_ALPHA, HIGHLIGHTER_WIDTH_FACTOR, History,
     MAX_WIDTH, MIN_WIDTH, Rgba, Shape, ShapeKind, Tool, text_size,
 };
-use crate::capture::{self, CaptureError, Captured};
+use crate::capture::{self, CaptureError, Captured, DESKTOP_IN_POINTS};
 use crate::clipboard::Clipboard;
 use crate::export;
-use crate::geometry::{self, Pt, RectF, View};
+use crate::geometry::{self, MonitorRect, Pt, RectF, View};
 use crate::hotkey::{self, HotkeyError, Hotkeys};
 use crate::messages::{self, APP_NAME, ErrorKind, Message, Platform};
 use crate::settings::{self, Settings};
@@ -46,8 +47,27 @@ pub enum CaptureMode {
 
 enum AppEvent {
     Captured(CaptureMode, Result<Captured, CaptureError>),
+    /// A capture was asked for while the editor holds unsaved markup.
+    ConfirmDiscard(CaptureMode),
     OpenSettings,
     Error(ErrorKind),
+}
+
+/// Set while a capture runs. Cleared when the guard drops, on the capture thread itself, so it
+/// resets even if no frame ever runs to handle the result.
+struct Busy(Arc<AtomicBool>);
+
+impl Busy {
+    /// The guard, or `None` when a capture is already running.
+    fn start(flag: &Arc<AtomicBool>) -> Option<Busy> {
+        (!flag.swap(true, Ordering::SeqCst)).then(|| Busy(flag.clone()))
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 /// Shared with the tray, hotkey and capture threads.
@@ -57,6 +77,8 @@ struct Waker {
     tx: Arc<Mutex<Sender<AppEvent>>>,
     visible: Arc<AtomicBool>,
     capturing: Arc<AtomicBool>,
+    /// True while the editor shows markup that was neither copied nor saved.
+    unsaved: Arc<AtomicBool>,
 }
 
 impl Waker {
@@ -70,11 +92,22 @@ impl Waker {
         self.ctx.request_repaint();
     }
 
-    /// Hides the app's window if shown, captures on a worker thread, then wakes the UI.
-    fn start_capture(&self, mode: CaptureMode) {
-        if self.capturing.swap(true, Ordering::SeqCst) {
-            return;
+    /// A capture asked for from the hotkey or the tray. With unsaved markup in the editor, asks
+    /// "Discard this screenshot?" first; otherwise captures.
+    fn request_capture(&self, mode: CaptureMode) {
+        if self.unsaved.load(Ordering::SeqCst) {
+            self.send(AppEvent::ConfirmDiscard(mode), true);
+        } else {
+            self.start_capture(mode);
         }
+    }
+
+    /// Hides the app's window if shown, captures on a worker thread, then wakes the UI. Does
+    /// nothing while another capture runs.
+    fn start_capture(&self, mode: CaptureMode) {
+        let Some(busy) = Busy::start(&self.capturing) else {
+            return;
+        };
         let was_visible = self.visible.load(Ordering::SeqCst);
         if was_visible {
             self.ctx.send_viewport_cmd(ViewportCommand::Visible(false));
@@ -82,34 +115,33 @@ impl Waker {
         }
         let waker = self.clone();
         std::thread::spawn(move || {
+            let _busy = busy;
             if was_visible {
                 std::thread::sleep(Duration::from_millis(300));
             }
             let result = capture::capture_under_cursor();
-            if let Ok(c) = &result {
-                for cmd in layout_commands(&Layout::for_capture(mode, c)) {
-                    waker.ctx.send_viewport_cmd(cmd);
-                }
-            } else {
-                for cmd in layout_commands(&Layout::Panel) {
-                    waker.ctx.send_viewport_cmd(cmd);
-                }
+            let layout = match &result {
+                Ok(c) => Layout::for_capture(mode, c),
+                Err(_) => Layout::Panel,
+            };
+            for cmd in layout_commands(&layout, waker.ctx.pixels_per_point()) {
+                waker.ctx.send_viewport_cmd(cmd);
             }
             waker.send(AppEvent::Captured(mode, result), true);
         });
     }
 }
 
-/// Window placement for each screen.
+/// Window placement for each screen. Monitors are kept in desktop units and converted with
+/// the window's current scale only when the commands are made (see
+/// [`geometry::monitor_in_window_points`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Layout {
     Hidden,
-    Overlay {
-        origin: Vec2,
-        size: Vec2,
-    },
+    Overlay(MonitorRect),
     Editor {
-        origin: Vec2,
-        monitor: Vec2,
+        monitor: MonitorRect,
+        /// The image's size as a share of the monitor's (1.0 for a full screen).
         image: Vec2,
     },
     Panel,
@@ -117,40 +149,48 @@ enum Layout {
 
 impl Layout {
     fn for_capture(mode: CaptureMode, c: &Captured) -> Self {
-        let origin = Vec2::new(c.origin.0, c.origin.1);
-        let size = Vec2::new(c.size.0, c.size.1);
         match mode {
-            CaptureMode::Region => Layout::Overlay { origin, size },
+            CaptureMode::Region => Layout::Overlay(c.monitor),
             CaptureMode::Full => Layout::Editor {
-                origin,
-                monitor: size,
-                image: size,
+                monitor: c.monitor,
+                image: Vec2::splat(1.0),
             },
         }
     }
 }
 
-fn layout_commands(layout: &Layout) -> Vec<ViewportCommand> {
+/// The monitor's position and size in points of a window whose scale is `window_scale`.
+fn monitor_points(m: &MonitorRect, window_scale: f32) -> (Vec2, Vec2) {
+    let r = geometry::monitor_in_window_points(m, DESKTOP_IN_POINTS, window_scale);
+    (
+        Vec2::new(r.min.x, r.min.y),
+        Vec2::new(r.width(), r.height()),
+    )
+}
+
+/// The commands that place the window for `layout`; `window_scale` is the window's current
+/// pixels per point.
+fn layout_commands(layout: &Layout, window_scale: f32) -> Vec<ViewportCommand> {
     use egui::viewport::WindowLevel;
     match layout {
         Layout::Hidden => vec![ViewportCommand::Visible(false)],
-        Layout::Overlay { origin, size } => vec![
-            ViewportCommand::Decorations(false),
-            ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop),
-            ViewportCommand::OuterPosition(origin.to_pos2()),
-            ViewportCommand::InnerSize(*size),
-            ViewportCommand::Visible(true),
-            ViewportCommand::Focus,
-        ],
-        Layout::Editor {
-            origin,
-            monitor,
-            image,
-        } => {
-            let max = (*monitor * 0.9).max(Vec2::new(640.0, 400.0));
-            let want = *image + Vec2::new(24.0, 72.0);
+        Layout::Overlay(m) => {
+            let (origin, size) = monitor_points(m, window_scale);
+            vec![
+                ViewportCommand::Decorations(false),
+                ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop),
+                ViewportCommand::OuterPosition(origin.to_pos2()),
+                ViewportCommand::InnerSize(size),
+                ViewportCommand::Visible(true),
+                ViewportCommand::Focus,
+            ]
+        }
+        Layout::Editor { monitor, image } => {
+            let (origin, monitor) = monitor_points(monitor, window_scale);
+            let max = (monitor * 0.9).max(Vec2::new(640.0, 400.0));
+            let want = monitor * *image + Vec2::new(24.0, 72.0);
             let size = want.max(Vec2::new(720.0, 420.0)).min(max);
-            let pos = *origin + ((*monitor - size) * 0.5).max(Vec2::ZERO);
+            let pos = origin + ((monitor - size) * 0.5).max(Vec2::ZERO);
             vec![
                 ViewportCommand::Decorations(true),
                 ViewportCommand::WindowLevel(WindowLevel::Normal),
@@ -172,12 +212,34 @@ fn layout_commands(layout: &Layout) -> Vec<ViewportCommand> {
     }
 }
 
+/// The size of a `part` of a captured image as a share of the `full` image, per axis.
+fn image_share(part: (u32, u32), full: (u32, u32)) -> Vec2 {
+    Vec2::new(
+        part.0 as f32 / full.0.max(1) as f32,
+        part.1 as f32 / full.1.max(1) as f32,
+    )
+}
+
+/// Shows the window, restores it if minimised and gives it focus.
+fn bring_to_front_commands() -> Vec<ViewportCommand> {
+    vec![
+        ViewportCommand::Visible(true),
+        ViewportCommand::Minimized(false),
+        ViewportCommand::Focus,
+    ]
+}
+
 struct Overlay {
     captured: Captured,
     texture: TextureHandle,
     /// Drag start and latest position, in screen points.
     selection: Option<(Pos2, Pos2)>,
+    /// How often the overlay was placed again after landing off its monitor.
+    replaced: u8,
 }
+
+/// At most this many extra placements per overlay, in case a window manager refuses one.
+const MAX_REPLACEMENTS: u8 = 4;
 
 struct TextEditing {
     pos: Pt,
@@ -205,11 +267,14 @@ struct Editor {
     drag: Option<Drag>,
     text: Option<TextEditing>,
     notice: Option<(String, Instant)>,
+    /// The history revision last copied or saved.
+    sent: Option<u64>,
 }
 
 impl Editor {
-    fn new(base: RgbaImage) -> Self {
-        let doc = Document::new(base.width(), base.height());
+    /// An editor for `base`, captured on a display with scale `scale`.
+    fn new(base: RgbaImage, scale: f32) -> Self {
+        let doc = Document::new(base.width(), base.height()).with_scale(scale);
         Self {
             base,
             history: History::new(doc),
@@ -221,11 +286,28 @@ impl Editor {
             drag: None,
             text: None,
             notice: None,
+            sent: None,
         }
     }
 
     fn exported(&self) -> RgbaImage {
         export::export(&self.base, self.history.doc())
+    }
+
+    /// True when there is markup (or text being typed) that was not copied or saved since it
+    /// last changed.
+    fn has_unsaved_markup(&self) -> bool {
+        let typing = self
+            .text
+            .as_ref()
+            .is_some_and(|t| !t.text.trim().is_empty());
+        let changed = self.history.can_undo() && self.sent != Some(self.history.revision());
+        typing || changed
+    }
+
+    /// Marks the current markup as copied or saved.
+    fn mark_sent(&mut self) {
+        self.sent = Some(self.history.revision());
     }
 }
 
@@ -255,6 +337,8 @@ pub struct App {
     screen: Screen,
     messages: Vec<Message>,
     form: Option<SettingsForm>,
+    /// A capture waiting for "Discard this screenshot?" to be answered.
+    confirm: Option<CaptureMode>,
     #[cfg(not(target_os = "linux"))]
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -331,6 +415,7 @@ impl App {
             tx: Arc::new(Mutex::new(tx)),
             visible: Arc::new(AtomicBool::new(false)),
             capturing: Arc::new(AtomicBool::new(false)),
+            unsaved: Arc::new(AtomicBool::new(false)),
         };
         let wayland = hotkey::is_wayland();
         let platform = Platform::detect(wayland);
@@ -363,7 +448,7 @@ impl App {
                     if e.state == global_hotkey::HotKeyState::Pressed
                         && e.id == id.load(Ordering::SeqCst)
                     {
-                        waker.start_capture(CaptureMode::Region);
+                        waker.request_capture(CaptureMode::Region);
                     }
                 },
             ));
@@ -372,11 +457,12 @@ impl App {
             let waker = waker.clone();
             tray_icon::menu::MenuEvent::set_event_handler(Some(
                 move |e: tray_icon::menu::MenuEvent| match e.id.0.as_str() {
-                    tray::ID_CAPTURE_REGION => waker.start_capture(CaptureMode::Region),
-                    tray::ID_CAPTURE_FULL => waker.start_capture(CaptureMode::Full),
+                    tray::ID_CAPTURE_REGION => waker.request_capture(CaptureMode::Region),
+                    tray::ID_CAPTURE_FULL => waker.request_capture(CaptureMode::Full),
                     tray::ID_SETTINGS => {
                         if !waker.visible.load(Ordering::SeqCst) {
-                            for cmd in layout_commands(&Layout::Panel) {
+                            for cmd in layout_commands(&Layout::Panel, waker.ctx.pixels_per_point())
+                            {
                                 waker.ctx.send_viewport_cmd(cmd);
                             }
                         }
@@ -392,7 +478,7 @@ impl App {
         {
             let waker = waker.clone();
             tray::spawn_linux(hotkey_unavailable, move |e| {
-                for cmd in layout_commands(&Layout::Panel) {
+                for cmd in layout_commands(&Layout::Panel, waker.ctx.pixels_per_point()) {
                     waker.ctx.send_viewport_cmd(cmd);
                 }
                 waker.send(AppEvent::Error(ErrorKind::TrayFailed(e)), true);
@@ -422,6 +508,7 @@ impl App {
             screen: Screen::Hidden,
             messages,
             form: None,
+            confirm: None,
             #[cfg(not(target_os = "linux"))]
             _tray: tray,
         };
@@ -434,11 +521,19 @@ impl App {
     fn set_screen(&mut self, ctx: &Context, screen: Screen, layout: Layout) {
         let visible = !matches!(screen, Screen::Hidden);
         self.screen = screen;
+        self.confirm = None;
         self.waker.visible.store(visible, Ordering::SeqCst);
-        for cmd in layout_commands(&layout) {
+        self.update_unsaved();
+        for cmd in layout_commands(&layout, ctx.pixels_per_point()) {
             ctx.send_viewport_cmd(cmd);
         }
         ctx.request_repaint();
+    }
+
+    /// Tells the hotkey and tray threads whether a capture must ask before discarding.
+    fn update_unsaved(&self) {
+        let unsaved = matches!(&self.screen, Screen::Editor(e) if e.has_unsaved_markup());
+        self.waker.unsaved.store(unsaved, Ordering::SeqCst);
     }
 
     /// Back to idle, or to the panel while messages or settings are open. Drops images.
@@ -456,36 +551,46 @@ impl App {
 
     fn handle_event(&mut self, ctx: &Context, ev: AppEvent) {
         match ev {
-            AppEvent::Captured(mode, result) => {
-                self.waker.capturing.store(false, Ordering::SeqCst);
-                match result {
-                    Ok(c) => {
-                        let layout = Layout::for_capture(mode, &c);
-                        let screen = match mode {
-                            CaptureMode::Region => {
-                                let texture = ctx.load_texture(
-                                    "capture",
-                                    color_image(&c.image),
-                                    TextureOptions::LINEAR,
-                                );
-                                Screen::Overlay(Box::new(Overlay {
-                                    captured: c,
-                                    texture,
-                                    selection: None,
-                                }))
-                            }
-                            CaptureMode::Full => Screen::Editor(Box::new(Editor::new(c.image))),
-                        };
-                        self.set_screen(ctx, screen, layout);
+            AppEvent::Captured(mode, result) => match result {
+                Ok(c) => {
+                    let layout = Layout::for_capture(mode, &c);
+                    let screen = match mode {
+                        CaptureMode::Region => {
+                            let texture = ctx.load_texture(
+                                "capture",
+                                color_image(&c.image),
+                                TextureOptions::LINEAR,
+                            );
+                            Screen::Overlay(Box::new(Overlay {
+                                captured: c,
+                                texture,
+                                selection: None,
+                                replaced: 0,
+                            }))
+                        }
+                        CaptureMode::Full => {
+                            Screen::Editor(Box::new(Editor::new(c.image, c.monitor.scale)))
+                        }
+                    };
+                    self.set_screen(ctx, screen, layout);
+                }
+                Err(e) => {
+                    let kind = match e {
+                        CaptureError::PermissionDenied => ErrorKind::CapturePermission,
+                        CaptureError::Failed(s) => ErrorKind::CaptureFailed(s),
+                    };
+                    self.show_error(kind);
+                    self.set_screen(ctx, Screen::Panel, Layout::Panel);
+                }
+            },
+            AppEvent::ConfirmDiscard(mode) => {
+                if matches!(self.screen, Screen::Editor(_)) {
+                    self.confirm = Some(mode);
+                    for cmd in bring_to_front_commands() {
+                        ctx.send_viewport_cmd(cmd);
                     }
-                    Err(e) => {
-                        let kind = match e {
-                            CaptureError::PermissionDenied => ErrorKind::CapturePermission,
-                            CaptureError::Failed(s) => ErrorKind::CaptureFailed(s),
-                        };
-                        self.show_error(kind);
-                        self.set_screen(ctx, Screen::Panel, Layout::Panel);
-                    }
+                } else {
+                    self.waker.start_capture(mode);
                 }
             }
             AppEvent::OpenSettings => {
@@ -515,14 +620,18 @@ impl App {
             form.error = Some(format!("Invalid hotkey: {e}. The previous one is kept."));
             return;
         }
+        let save_folder =
+            match settings::resolve_save_folder(&form.folder, settings::home_dir().as_deref()) {
+                Ok(p) => p,
+                Err(e) => {
+                    form.error = Some(e);
+                    return;
+                }
+            };
         let new = Settings {
             hotkey: form.hotkey.trim().to_string(),
-            save_folder: PathBuf::from(form.folder.trim()),
+            save_folder,
         };
-        if new.save_folder.as_os_str().is_empty() {
-            form.error = Some("Choose a save folder.".into());
-            return;
-        }
         let mut hotkey_error = None;
         if !self.hotkey_unavailable {
             match self.hotkeys.register(&new.hotkey) {
@@ -560,7 +669,10 @@ impl App {
                 let img = editor.exported();
                 match self.clipboard.copy_image(&img) {
                     Ok(()) if action == EditorAction::CopyAndClose => self.close_screen(ctx),
-                    Ok(()) => editor.notice = Some(("Copied".into(), Instant::now())),
+                    Ok(()) => {
+                        editor.mark_sent();
+                        editor.notice = Some(("Copied".into(), Instant::now()));
+                    }
                     Err(e) => self.show_error(ErrorKind::ClipboardFailed(e)),
                 }
             }
@@ -574,7 +686,8 @@ impl App {
                 });
                 match result {
                     Ok(path) => {
-                        editor.notice = Some((format!("Saved {}", path.display()), Instant::now()))
+                        editor.mark_sent();
+                        editor.notice = Some((format!("Saved {}", path.display()), Instant::now()));
                     }
                     Err(e) => self.show_error(ErrorKind::SaveFailed(e)),
                 }
@@ -584,10 +697,12 @@ impl App {
         }
     }
 
-    fn overlay_ui(&mut self, ctx: &Context) {
+    fn overlay_ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         let Screen::Overlay(overlay) = &mut self.screen else {
             return;
         };
+        place_overlay_again(ctx, overlay);
         let (enter, esc) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::Enter),
@@ -597,7 +712,7 @@ impl App {
         let mut done: Option<Option<geometry::PixelRect>> = None;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
+            .show_inside(ui, |ui| {
                 let rect = ui.max_rect();
                 let resp = ui.allocate_rect(rect, Sense::click_and_drag());
                 let painter = ui.painter_at(rect);
@@ -683,34 +798,37 @@ impl App {
                 return;
             };
             let c = overlay.captured;
-            let origin = Vec2::new(c.origin.0, c.origin.1);
-            let monitor = Vec2::new(c.size.0, c.size.1);
-            let points_per_px = monitor.x / c.image.width().max(1) as f32;
+            let full = c.image.dimensions();
             let base = match region {
                 Some(r) => image::imageops::crop_imm(&c.image, r.x, r.y, r.w, r.h).to_image(),
                 None => c.image,
             };
-            let image_size = Vec2::new(base.width() as f32, base.height() as f32) * points_per_px;
+            let image = image_share(base.dimensions(), full);
             self.set_screen(
                 ctx,
-                Screen::Editor(Box::new(Editor::new(base))),
+                Screen::Editor(Box::new(Editor::new(base, c.monitor.scale))),
                 Layout::Editor {
-                    origin,
-                    monitor,
-                    image: image_size,
+                    monitor: c.monitor,
+                    image,
                 },
             );
         }
     }
 
-    fn editor_ui(&mut self, ctx: &Context) {
-        // Keys first, so Enter/Cmd+C/Cmd+S see the current text state.
+    fn editor_ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
+        // Keys first, so Enter/Cmd+C/Cmd+S see the current text state. Not while "Discard this
+        // screenshot?" is asked: its own keys answer it.
         let Screen::Editor(editor) = &self.screen else {
             return;
         };
         let editing = editor.text.is_some();
         let mut todo: Vec<EditorAction> = Vec::new();
+        let asking = self.confirm.is_some();
         ctx.input(|i| {
+            if asking {
+                return;
+            }
             for ev in &i.events {
                 let (key, m) = match ev {
                     egui::Event::Key {
@@ -736,7 +854,7 @@ impl App {
         };
 
         let mut clicked: Option<EditorAction> = None;
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+        egui::Panel::top("toolbar").show_inside(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for tool in Tool::ALL {
                     if ui
@@ -806,7 +924,7 @@ impl App {
             });
         });
 
-        egui::CentralPanel::default().show(ctx, |ui| canvas(ui, ctx, editor));
+        egui::CentralPanel::default().show_inside(ui, |ui| canvas(ui, ctx, editor));
 
         if let Some(a) = clicked {
             self.run_action(ctx, a);
@@ -868,6 +986,26 @@ impl App {
             self.save_settings();
         } else if cancel {
             self.form = None;
+        }
+    }
+}
+
+/// Places the overlay again when it did not land exactly on its monitor, for example when the
+/// window's scale changed as it moved to a monitor with another one.
+fn place_overlay_again(ctx: &Context, overlay: &mut Overlay) {
+    if overlay.replaced >= MAX_REPLACEMENTS {
+        return;
+    }
+    let Some(actual) = ctx.input(|i| i.viewport().outer_rect) else {
+        return;
+    };
+    let scale = ctx.pixels_per_point();
+    let target =
+        geometry::monitor_in_window_points(&overlay.captured.monitor, DESKTOP_IN_POINTS, scale);
+    if geometry::is_misplaced(rectf(actual), target) {
+        overlay.replaced += 1;
+        for cmd in layout_commands(&Layout::Overlay(overlay.captured.monitor), scale) {
+            ctx.send_viewport_cmd(cmd);
         }
     }
 }
@@ -1155,8 +1293,51 @@ fn canvas(ui: &mut egui::Ui, ctx: &Context, editor: &mut Editor) {
     }
 }
 
+impl App {
+    /// "Discard this screenshot?" over the editor. Discard starts the waiting capture; Cancel
+    /// (or Esc) keeps the editor and brings it to the front.
+    fn confirm_ui(&mut self, ctx: &Context) {
+        let Some(mode) = self.confirm else {
+            return;
+        };
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::new("discard-screenshot")).show(ctx, |ui| {
+            ui.heading("Discard this screenshot?");
+            ui.label("Your markup has not been copied or saved. A new capture replaces it.");
+            ui.horizontal(|ui| {
+                if ui.button("Discard").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if answer.is_none() && modal.should_close() {
+            answer = Some(false);
+        }
+        match answer {
+            Some(true) => {
+                self.confirm = None;
+                self.waker.unsaved.store(false, Ordering::SeqCst);
+                self.waker.start_capture(mode);
+            }
+            Some(false) => {
+                self.confirm = None;
+                for cmd in bring_to_front_commands() {
+                    ctx.send_viewport_cmd(cmd);
+                }
+            }
+            None => {}
+        }
+    }
+}
+
 impl eframe::App for App {
-    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+    /// Runs before every frame and also while the window is hidden, whenever a repaint is
+    /// requested: tray, hotkey and capture messages are handled here, so they can show the
+    /// hidden window.
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         if ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.form = None;
@@ -1166,11 +1347,15 @@ impl eframe::App for App {
         while let Ok(ev) = self.rx.try_recv() {
             self.handle_event(ctx, ev);
         }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         match &self.screen {
             Screen::Hidden => {}
-            Screen::Overlay(_) => self.overlay_ui(ctx),
+            Screen::Overlay(_) => self.overlay_ui(ui),
             Screen::Editor(_) => {
-                self.editor_ui(ctx);
+                self.editor_ui(ui);
                 if matches!(self.screen, Screen::Editor(_)) {
                     self.messages_ui(ctx);
                     if self.form.is_some() {
@@ -1183,11 +1368,12 @@ impl eframe::App for App {
                             self.form = None;
                         }
                     }
+                    self.confirm_ui(ctx);
                 }
             }
             Screen::Panel => {
                 let mut dismiss = None;
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_inside(ui, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         for (i, m) in self.messages.iter().enumerate() {
                             ui.heading(&m.title);
@@ -1208,6 +1394,7 @@ impl eframe::App for App {
                 }
             }
         }
+        self.update_unsaved();
     }
 }
 
@@ -1222,20 +1409,31 @@ mod tests {
         })
     }
 
+    fn monitor(x: f32, y: f32, w: f32, h: f32, scale: f32) -> MonitorRect {
+        MonitorRect { x, y, w, h, scale }
+    }
+
+    fn position_of(cmds: &[ViewportCommand]) -> Option<Pos2> {
+        cmds.iter().find_map(|c| match c {
+            ViewportCommand::OuterPosition(p) => Some(*p),
+            _ => None,
+        })
+    }
+
     #[test]
     fn hidden_layout_only_hides_the_window() {
         assert_eq!(
-            layout_commands(&Layout::Hidden),
+            layout_commands(&Layout::Hidden, 2.0),
             vec![ViewportCommand::Visible(false)]
         );
     }
 
     #[test]
     fn overlay_covers_the_monitor_without_decorations() {
-        let cmds = layout_commands(&Layout::Overlay {
-            origin: Vec2::new(100.0, 0.0),
-            size: Vec2::new(1512.0, 982.0),
-        });
+        let cmds = layout_commands(
+            &Layout::Overlay(monitor(100.0, 0.0, 1512.0, 982.0, 1.0)),
+            1.0,
+        );
         assert!(cmds.contains(&ViewportCommand::Decorations(false)));
         assert!(cmds.contains(&ViewportCommand::OuterPosition(Pos2::new(100.0, 0.0))));
         assert_eq!(size_of(&cmds), Some(Vec2::new(1512.0, 982.0)));
@@ -1243,19 +1441,38 @@ mod tests {
     }
 
     #[test]
+    fn overlay_on_a_100_percent_secondary_next_to_a_200_percent_primary() {
+        let secondary = monitor(3840.0, 0.0, 1920.0, 1080.0, 1.0);
+        // The window is still on the 200% primary: egui multiplies these points by 2.
+        let cmds = layout_commands(&Layout::Overlay(secondary), 2.0);
+        let (pos, size) = (position_of(&cmds).unwrap(), size_of(&cmds).unwrap());
+        let r = geometry::monitor_in_window_points(&secondary, DESKTOP_IN_POINTS, 2.0);
+        assert_eq!(pos, Pos2::new(r.min.x, r.min.y));
+        assert_eq!(size, Vec2::new(r.width(), r.height()));
+        if !DESKTOP_IN_POINTS {
+            assert_eq!(pos.to_vec2() * 2.0, Vec2::new(3840.0, 0.0));
+            assert_eq!(size * 2.0, Vec2::new(1920.0, 1080.0));
+        }
+    }
+
+    #[test]
     fn editor_fits_the_image_within_the_monitor() {
-        let monitor = Vec2::new(1000.0, 800.0);
-        let big = layout_commands(&Layout::Editor {
-            origin: Vec2::ZERO,
-            monitor,
-            image: Vec2::new(4000.0, 3000.0),
-        });
-        assert_eq!(size_of(&big), Some(monitor * 0.9));
-        let small = layout_commands(&Layout::Editor {
-            origin: Vec2::new(50.0, 0.0),
-            monitor,
-            image: Vec2::new(100.0, 100.0),
-        });
+        let m = monitor(0.0, 0.0, 1000.0, 800.0, 1.0);
+        let big = layout_commands(
+            &Layout::Editor {
+                monitor: m,
+                image: Vec2::new(4.0, 3.75),
+            },
+            1.0,
+        );
+        assert_eq!(size_of(&big), Some(Vec2::new(1000.0, 800.0) * 0.9));
+        let small = layout_commands(
+            &Layout::Editor {
+                monitor: monitor(50.0, 0.0, 1000.0, 800.0, 1.0),
+                image: image_share((100, 100), (1000, 800)),
+            },
+            1.0,
+        );
         let size = size_of(&small).unwrap();
         assert_eq!(size, Vec2::new(720.0, 420.0));
         let centred = Pos2::new(50.0 + (1000.0 - 720.0) / 2.0, (800.0 - 420.0) / 2.0);
@@ -1264,10 +1481,100 @@ mod tests {
     }
 
     #[test]
+    fn image_share_is_per_axis() {
+        assert_eq!(image_share((500, 200), (1000, 800)), Vec2::new(0.5, 0.25));
+        assert_eq!(image_share((10, 10), (0, 0)), Vec2::new(10.0, 10.0));
+    }
+
+    #[test]
     fn panel_is_a_small_titled_window() {
-        let cmds = layout_commands(&Layout::Panel);
+        let cmds = layout_commands(&Layout::Panel, 1.0);
         assert_eq!(size_of(&cmds), Some(Vec2::new(480.0, 300.0)));
         assert!(cmds.contains(&ViewportCommand::Visible(true)));
+    }
+
+    #[test]
+    fn bring_to_front_shows_restores_and_focuses() {
+        let cmds = bring_to_front_commands();
+        assert_eq!(cmds.first(), Some(&ViewportCommand::Visible(true)));
+        assert!(cmds.contains(&ViewportCommand::Minimized(false)));
+        assert_eq!(cmds.last(), Some(&ViewportCommand::Focus));
+    }
+
+    #[test]
+    fn capture_flag_resets_when_the_guard_drops() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let busy = Busy::start(&flag).unwrap();
+        assert!(flag.load(Ordering::SeqCst));
+        assert!(Busy::start(&flag).is_none(), "a second capture waits");
+        // The capture thread owns the guard: when it ends, the flag resets, with no frame.
+        std::thread::spawn(move || drop(busy)).join().unwrap();
+        assert!(!flag.load(Ordering::SeqCst));
+        assert!(Busy::start(&flag).is_some());
+        assert!(!flag.load(Ordering::SeqCst));
+    }
+
+    fn test_waker() -> (Waker, Receiver<AppEvent>) {
+        let (tx, rx) = channel();
+        let waker = Waker {
+            ctx: Context::default(),
+            tx: Arc::new(Mutex::new(tx)),
+            visible: Arc::new(AtomicBool::new(true)),
+            capturing: Arc::new(AtomicBool::new(false)),
+            unsaved: Arc::new(AtomicBool::new(false)),
+        };
+        (waker, rx)
+    }
+
+    #[test]
+    fn capture_with_unsaved_markup_asks_first() {
+        let (waker, rx) = test_waker();
+        waker.unsaved.store(true, Ordering::SeqCst);
+        waker.request_capture(CaptureMode::Region);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppEvent::ConfirmDiscard(CaptureMode::Region))
+        ));
+        assert!(
+            !waker.capturing.load(Ordering::SeqCst),
+            "nothing captured yet"
+        );
+        // Busy: a request while a capture runs does nothing.
+        waker.unsaved.store(false, Ordering::SeqCst);
+        waker.capturing.store(true, Ordering::SeqCst);
+        waker.request_capture(CaptureMode::Full);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn unsaved_markup_is_tracked_until_copied_or_saved() {
+        let mut editor = Editor::new(RgbaImage::new(40, 30), 2.0);
+        assert_eq!(editor.history.doc().scale, 2.0);
+        assert!(!editor.has_unsaved_markup(), "a bare screenshot");
+        editor.history.add_shape(Shape::new(
+            ShapeKind::Rect {
+                rect: RectF::from_drag(Pt::new(1.0, 1.0), Pt::new(20.0, 20.0)),
+            },
+            DEFAULT_COLOR,
+            DEFAULT_WIDTH,
+        ));
+        assert!(editor.has_unsaved_markup());
+        editor.mark_sent();
+        assert!(!editor.has_unsaved_markup());
+        editor.history.undo();
+        assert!(!editor.has_unsaved_markup(), "back to the bare screenshot");
+        editor.history.redo();
+        assert!(editor.has_unsaved_markup(), "changed since it was copied");
+        editor.mark_sent();
+        editor.text = Some(TextEditing {
+            pos: Pt::new(2.0, 2.0),
+            text: "note".into(),
+            index: None,
+            color: DEFAULT_COLOR,
+            width: DEFAULT_WIDTH,
+            focused: false,
+        });
+        assert!(editor.has_unsaved_markup(), "text being typed");
     }
 
     #[test]

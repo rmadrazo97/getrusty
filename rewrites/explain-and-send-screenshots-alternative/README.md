@@ -21,8 +21,11 @@ Version 0.1.0.
 - **Mark up** in the editor:
   - Arrow, Rectangle, Text (click, type, Enter), Highlighter (translucent freehand), Blur and
     Crop.
-  - Blur pixelates the area: each block is replaced by its average colour, so the original
-    pixels are not in the exported image and cannot be recovered from it.
+  - Blur pixelates the area in square blocks of at least 16 points: 16 pixels on a 100%
+    display, 32 on a 200% one, and larger for big areas. The blocks cover the whole area (the
+    ones at the edges are stretched rather than left thin), and every pixel in a block is
+    replaced by the block's average colour, so no original pixel of the area is left in the
+    exported image.
   - Crop keeps only the dragged area; a new crop replaces the old one.
   - Colour presets plus a colour picker (red by default), and a stroke width from 1 to 20.
   - Undo with Cmd/Ctrl+Z; redo with Cmd/Ctrl+Shift+Z or Ctrl+Y. Crop and text edits are
@@ -32,13 +35,18 @@ Version 0.1.0.
     type a text box, Enter first finishes the text).
   - **Cmd/Ctrl+C** copies and keeps the editor open.
   - **Cmd/Ctrl+S** saves `Screenshot YYYY-MM-DD at HH.MM.SS.png` into the save folder
-    (default `Pictures/Screenshots`, created if missing; ` (2)`, ` (3)` ... are added if the
-    name exists).
+    (default `Pictures/Screenshots` in your home folder, created if missing; ` (2)`, ` (3)` ...
+    are added if the name exists).
   - **Esc** closes the editor without copying. The toolbar has Copy, Save and Done buttons too.
+  - If you start a new capture (hotkey or tray) while the editor has markup you have not
+    copied or saved, the app asks **Discard this screenshot?** first. Discard starts the new
+    capture; Cancel keeps your work and brings the editor to the front.
 - **Tray menu**: Capture region, Capture full screen, Settings..., Quit.
 - **Settings** (tray, Settings...): the capture hotkey, typed as text (for example
   `CmdOrCtrl+Shift+2`, `Ctrl+Alt+S`, `Alt+F9`: modifiers `CmdOrCtrl`, `Cmd`, `Ctrl`, `Alt`,
-  `Shift`, plus one letter, digit or F1-F12), and the save folder. They are kept in
+  `Shift`, plus one letter, digit or F1-F12), and the save folder. The save folder must be a
+  full path; `~` at its start stands for your home folder (`~/Pictures/Screenshots`), and a
+  relative path is refused with a message. They are kept in
   `settings.toml` in the platform config folder:
   - macOS: `~/Library/Application Support/org.Rusty.explain-and-send-screenshots-alternative/`
   - Windows: `%APPDATA%\Rusty\explain-and-send-screenshots-alternative\config\`
@@ -47,8 +55,9 @@ Version 0.1.0.
 ## Install (unsigned builds)
 
 Download the file for your system from the GitHub release named
-`explain-and-send-screenshots-alternative-v0.1.0`. The builds are not signed or notarised yet,
-so your system warns you the first time.
+`explain-and-send-screenshots-alternative-v0.1.0`. The builds are not signed with a developer
+certificate or notarised yet (the macOS app is only ad-hoc signed), so your system warns you
+the first time.
 
 ### macOS (11 or later; Apple silicon `macos-aarch64`, Intel `macos-x86_64`)
 
@@ -89,7 +98,7 @@ so your system warns you the first time.
 
 ## Build from source
 
-Rust 1.91 or later. On Linux, install the GTK 3, AppIndicator, xdo, xcb and xkbcommon
+Rust 1.92 or later. On Linux, install the GTK 3, AppIndicator, xdo, xcb and xkbcommon
 development packages (on Ubuntu: `libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
 libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libx11-dev libxi-dev
 libxtst-dev libwayland-dev pkg-config`).

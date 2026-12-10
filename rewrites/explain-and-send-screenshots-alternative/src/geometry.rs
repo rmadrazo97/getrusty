@@ -188,6 +188,51 @@ pub fn physical_to_logical(v: f32, scale_factor: f32) -> f32 {
     v / scale_factor.max(f32::EPSILON)
 }
 
+/// A monitor as the OS reports it: position and size in desktop units, plus its own scale
+/// factor (physical pixels per point). Desktop units are physical pixels on Windows and X11,
+/// and points on macOS.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonitorRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub scale: f32,
+}
+
+/// Where a window must go to cover `monitor` exactly, in the points egui uses for that window.
+///
+/// egui turns window positions and sizes into physical pixels by multiplying them by the
+/// window's own current scale (`window_scale`), not the target monitor's. So on desktops
+/// measured in physical pixels the monitor rect is divided by `window_scale` only; dividing by
+/// the monitor's scale as well would apply a scale twice and miss on mixed-DPI setups. When
+/// the desktop is measured in points (`desktop_in_points`, macOS), the rect is used as is.
+pub fn monitor_in_window_points(
+    monitor: &MonitorRect,
+    desktop_in_points: bool,
+    window_scale: f32,
+) -> RectF {
+    let s = if desktop_in_points {
+        1.0
+    } else {
+        window_scale.max(f32::EPSILON)
+    };
+    RectF {
+        min: Pt::new(monitor.x / s, monitor.y / s),
+        max: Pt::new((monitor.x + monitor.w) / s, (monitor.y + monitor.h) / s),
+    }
+}
+
+/// True when a window at `actual` (in window points) is more than one point off `target`, so
+/// it must be placed again (for example after it moved to a monitor with another scale).
+pub fn is_misplaced(actual: RectF, target: RectF) -> bool {
+    let off = |a: f32, b: f32| (a - b).abs() > 1.0;
+    off(actual.min.x, target.min.x)
+        || off(actual.min.y, target.min.y)
+        || off(actual.max.x, target.max.x)
+        || off(actual.max.y, target.max.y)
+}
+
 /// The two back corners of an arrow head for an arrow from `from` to `to` with stroke `width`.
 /// Returns `[left, tip, right]`.
 pub fn arrow_head(from: Pt, to: Pt, width: f32) -> [Pt; 3] {
@@ -279,6 +324,78 @@ mod tests {
             Some(PixelRect::new(20, 20, 80, 80))
         );
         assert!(close(physical_to_logical(3024.0, 2.0), 1512.0));
+    }
+
+    /// A 200% primary display (3840x2160 physical) with a 100% secondary (1920x1080) to its
+    /// right, as Windows and X11 report them (physical pixels).
+    const PRIMARY: MonitorRect = MonitorRect {
+        x: 0.0,
+        y: 0.0,
+        w: 3840.0,
+        h: 2160.0,
+        scale: 2.0,
+    };
+    const SECONDARY: MonitorRect = MonitorRect {
+        x: 3840.0,
+        y: 0.0,
+        w: 1920.0,
+        h: 1080.0,
+        scale: 1.0,
+    };
+
+    /// What egui does with a window rect: points times the window's own scale.
+    fn to_physical(r: RectF, window_scale: f32) -> (f32, f32, f32, f32) {
+        (
+            r.min.x * window_scale,
+            r.min.y * window_scale,
+            r.width() * window_scale,
+            r.height() * window_scale,
+        )
+    }
+
+    #[test]
+    fn overlay_lands_on_the_right_monitor_with_mixed_dpi() {
+        // The window still sits on the 200% primary when the overlay moves to the secondary.
+        let r = monitor_in_window_points(&SECONDARY, false, PRIMARY.scale);
+        assert_eq!(to_physical(r, 2.0), (3840.0, 0.0, 1920.0, 1080.0));
+        // Once on the secondary, its scale is 1: same physical rect.
+        let r = monitor_in_window_points(&SECONDARY, false, SECONDARY.scale);
+        assert_eq!(to_physical(r, 1.0), (3840.0, 0.0, 1920.0, 1080.0));
+        // From the secondary back to the 200% primary.
+        let r = monitor_in_window_points(&PRIMARY, false, SECONDARY.scale);
+        assert_eq!(to_physical(r, 1.0), (0.0, 0.0, 3840.0, 2160.0));
+        let r = monitor_in_window_points(&PRIMARY, false, PRIMARY.scale);
+        assert_eq!(to_physical(r, 2.0), (0.0, 0.0, 3840.0, 2160.0));
+        // Converting with the monitor's scale first, then egui's (the old bug), gives x = 7680.
+        let twice = physical_to_logical(SECONDARY.x, SECONDARY.scale) * PRIMARY.scale;
+        assert_eq!(twice, 7680.0);
+    }
+
+    #[test]
+    fn macos_monitors_are_already_in_points() {
+        let m = MonitorRect {
+            x: 1512.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1080.0,
+            scale: 1.0,
+        };
+        let r = monitor_in_window_points(&m, true, 2.0);
+        assert_eq!(r.min, Pt::new(1512.0, 0.0));
+        assert_eq!((r.width(), r.height()), (1920.0, 1080.0));
+    }
+
+    #[test]
+    fn misplaced_windows_are_detected() {
+        let target = monitor_in_window_points(&SECONDARY, false, 1.0);
+        assert!(!is_misplaced(target, target));
+        let nearly = RectF::from_drag(Pt::new(3840.5, 0.0), Pt::new(5760.0, 1080.5));
+        assert!(!is_misplaced(nearly, target));
+        // Moved right, but resized by the scale change: placed again.
+        let shrunk = RectF::from_drag(Pt::new(3840.0, 0.0), Pt::new(4800.0, 540.0));
+        assert!(is_misplaced(shrunk, target));
+        let shifted = RectF::from_drag(Pt::new(7680.0, 0.0), Pt::new(9600.0, 1080.0));
+        assert!(is_misplaced(shifted, target));
     }
 
     #[test]

@@ -58,9 +58,20 @@ case "$platform" in
 </dict>
 </plist>
 PLIST
+    # Ad-hoc sign the finished bundle, now that Info.plist and the resources are in place, so
+    # its signature covers them. Without this the linker's signature on the binary does not
+    # match the bundle: a downloaded copy can show as damaged and Screen Recording access may
+    # not stick. No certificate or secret is needed ("-" is the ad-hoc identity).
+    codesign --force --sign - --timestamp=none "$bundle"
+    codesign --verify --strict --verbose=2 "$bundle"
     asset="$out/$slug-$version-$platform.zip"
     rm -f "$asset"
     ditto -c -k --keepParent "$bundle" "$asset"
+    # Check the packaged copy too: unzip it and verify the signature survived.
+    check="$stage/check"
+    mkdir -p "$check"
+    ditto -x -k "$asset" "$check"
+    codesign --verify --strict --verbose=2 "$check/$app_name.app"
     ;;
   windows-*)
     dir="$stage/$slug-$version"
