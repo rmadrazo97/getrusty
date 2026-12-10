@@ -125,11 +125,32 @@ pub enum Migration {
     NothingToCopy,
 }
 
-/// Copies the settings file at `old` to `new` when `new` does not exist yet, creating its
-/// folder. Existing settings at `new` are never overwritten, and `old` is left in place.
-pub fn migrate_settings(old: &Path, new: &Path) -> Result<Migration, String> {
-    use std::io::Write;
+/// Suffix of the temporary file a migrated copy is written to before it is moved into place.
+pub const TEMP_SUFFIX: &str = ".migrate-tmp";
 
+/// The temporary file for a migrated copy to `new`, in the same folder.
+fn temp_path(new: &Path) -> PathBuf {
+    let mut name = new.file_name().unwrap_or_default().to_os_string();
+    name.push(TEMP_SUFFIX);
+    new.with_file_name(name)
+}
+
+/// Copies the settings file at `old` to `new` when `new` does not exist yet, creating its
+/// folder (mode 0700 on Unix). Existing settings at `new` are never overwritten, and `old` is
+/// left in place.
+///
+/// The copy is written to a temporary file next to `new` (mode 0600 on Unix), flushed to disk
+/// and then moved into place without overwriting: the move fails if `new` exists, and then
+/// `new` is left as it is. A stale temporary file left by an interrupted earlier run is
+/// deleted first, so a copy cut short never leaves a half-written file and is retried.
+pub fn migrate_settings(old: &Path, new: &Path) -> Result<Migration, String> {
+    let tmp = temp_path(new);
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("{}: {e}", tmp.display()));
+        }
+        _ => {}
+    }
     if new.symlink_metadata().is_ok() {
         return Ok(Migration::AlreadySet);
     }
@@ -139,24 +160,63 @@ pub fn migrate_settings(old: &Path, new: &Path) -> Result<Migration, String> {
         Err(e) => return Err(format!("{}: {e}", old.display())),
     };
     if let Some(dir) = new.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        create_private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    // `create_new` refuses to open a file that appeared in the meantime, so nothing is
-    // overwritten even then.
-    let mut file = match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(new)
+    match write_new_private(&bytes, &tmp, new) {
+        Ok(true) => Ok(Migration::Copied),
+        Ok(false) => Ok(Migration::AlreadySet),
+        Err(e) => Err(format!("{}: {e}", new.display())),
+    }
+}
+
+/// Creates `dir` and its missing parents; on Unix with mode 0700.
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
     {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            return Ok(Migration::AlreadySet);
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
+}
+
+/// Writes `bytes` to the new file `tmp` (mode 0600 on Unix), flushes it to disk and links it
+/// to `to`. Returns `Ok(false)`, leaving `to` as it is, when `to` already exists. `tmp` is
+/// removed in every case.
+fn write_new_private(bytes: &[u8], tmp: &Path, to: &Path) -> std::io::Result<bool> {
+    use std::io::Write;
+
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(tmp)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let moved = written.and_then(|()| std::fs::hard_link(tmp, to));
+    let _ = std::fs::remove_file(tmp);
+    match moved {
+        Ok(()) => {
+            sync_parent(to);
+            Ok(true)
         }
-        Err(e) => return Err(format!("{}: {e}", new.display())),
-    };
-    file.write_all(&bytes)
-        .map_err(|e| format!("{}: {e}", new.display()))?;
-    Ok(Migration::Copied)
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Flushes the folder entry of `path` to disk where the system allows it (Unix).
+fn sync_parent(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// Loads settings from `path`. A missing file gives the defaults; a malformed one gives the
@@ -361,6 +421,152 @@ mod tests {
         let err = migrate_settings(&old, &new).unwrap_err();
         assert!(err.contains(&old.display().to_string()), "{err}");
         assert!(!new.exists());
+    }
+
+    #[test]
+    fn migration_removes_a_stale_temporary_file_and_copies_in_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old").join(FILE_NAME);
+        let new = dir.path().join("new").join(FILE_NAME);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::write(&old, "hotkey = \"Alt+F9\"\n").unwrap();
+        // A run killed partway left a half-written temporary file.
+        std::fs::write(temp_path(&new), "hotkey = \"Al").unwrap();
+
+        assert_eq!(migrate_settings(&old, &new), Ok(Migration::Copied));
+        assert_eq!(
+            std::fs::read_to_string(&new).unwrap(),
+            "hotkey = \"Alt+F9\"\n"
+        );
+        assert!(!temp_path(&new).exists());
+    }
+
+    #[test]
+    fn migration_removes_a_stale_temporary_file_when_settings_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old").join(FILE_NAME);
+        let new = dir.path().join("new").join(FILE_NAME);
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::write(&new, "hotkey = \"Ctrl+Alt+S\"\n").unwrap();
+        std::fs::write(temp_path(&new), "half").unwrap();
+        assert_eq!(migrate_settings(&old, &new), Ok(Migration::AlreadySet));
+        assert!(!temp_path(&new).exists());
+        assert_eq!(
+            std::fs::read_to_string(&new).unwrap(),
+            "hotkey = \"Ctrl+Alt+S\"\n"
+        );
+    }
+
+    #[test]
+    fn migration_reports_a_temporary_path_it_cannot_remove() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old").join(FILE_NAME);
+        let new = dir.path().join("new").join(FILE_NAME);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "hotkey = \"Alt+F9\"\n").unwrap();
+        // A folder in the temporary file's place cannot be removed as a file.
+        std::fs::create_dir_all(temp_path(&new)).unwrap();
+        let err = migrate_settings(&old, &new).unwrap_err();
+        assert!(
+            err.contains(&temp_path(&new).display().to_string()),
+            "{err}"
+        );
+        assert!(!new.exists());
+    }
+
+    #[test]
+    fn migration_reports_a_new_folder_it_cannot_create() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old").join(FILE_NAME);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "hotkey = \"Alt+F9\"\n").unwrap();
+        // A file where the new folder should be.
+        let blocker = dir.path().join("new");
+        std::fs::write(&blocker, "").unwrap();
+        let new = blocker.join("sub").join(FILE_NAME);
+        let err = migrate_settings(&old, &new).unwrap_err();
+        assert!(err.contains("sub"), "{err}");
+    }
+
+    #[test]
+    fn the_final_move_never_replaces_an_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join(FILE_NAME);
+        let tmp = temp_path(&to);
+        std::fs::write(&to, "hotkey = \"Ctrl+Alt+S\"\n").unwrap();
+        assert!(!write_new_private(b"hotkey = \"Alt+F9\"\n", &tmp, &to).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(&to).unwrap(),
+            "hotkey = \"Ctrl+Alt+S\"\n"
+        );
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn a_failed_write_reports_the_error_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join("missing").join(FILE_NAME);
+        let tmp = temp_path(&to);
+        assert!(write_new_private(b"x", &tmp, &to).is_err());
+        assert!(!to.exists());
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn the_temporary_file_sits_next_to_the_target() {
+        let to = Path::new("dir").join(FILE_NAME);
+        assert_eq!(
+            temp_path(&to),
+            Path::new("dir").join(format!("{FILE_NAME}{TEMP_SUFFIX}"))
+        );
+    }
+
+    /// Every entry under `dir` with its mode and, for files, its bytes, in name order.
+    #[cfg(unix)]
+    fn snapshot(dir: &Path) -> Vec<(PathBuf, u32, Option<Vec<u8>>)> {
+        use std::os::unix::fs::PermissionsExt;
+        let mut out = vec![(
+            dir.to_path_buf(),
+            std::fs::metadata(dir).unwrap().permissions().mode(),
+            None,
+        )];
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                out.extend(snapshot(&path));
+            } else {
+                let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+                out.push((path.clone(), mode, Some(std::fs::read(&path).unwrap())));
+            }
+        }
+        out
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn migrated_settings_are_owner_only_and_the_old_folder_is_unchanged_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let old_dir = dir.path().join(LEGACY_APP_ID);
+        let old = old_dir.join(FILE_NAME);
+        std::fs::create_dir_all(&old_dir).unwrap();
+        std::fs::write(&old, "hotkey = \"Alt+F9\"\n").unwrap();
+        std::fs::write(old_dir.join("other.txt"), "kept").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let before = snapshot(&old_dir);
+        let new_dir = dir.path().join("nested").join(APP_ID);
+        let new = new_dir.join(FILE_NAME);
+
+        assert_eq!(migrate_settings(&old, &new), Ok(Migration::Copied));
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&new_dir), 0o700);
+        assert_eq!(mode(&new), 0o600);
+        assert_eq!(snapshot(&old_dir), before);
     }
 
     #[test]

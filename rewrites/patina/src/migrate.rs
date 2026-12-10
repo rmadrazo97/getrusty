@@ -7,6 +7,12 @@
 //! - A file that already exists in the new folder is never overwritten.
 //! - The old folder and its files are left as they are.
 //! - On Unix the new folder is created with mode 0700 and the copies get mode 0600.
+//! - An error copying one file does not stop the other copy; the first error is reported.
+//! - Each copy is written to a temporary file in the new folder (the target name plus
+//!   [`TEMP_SUFFIX`]), flushed to disk and then moved into place without overwriting: the move
+//!   fails if the target already exists, and an existing target is left as it is. Stale
+//!   temporary files left by a run that was killed are deleted on start, so a copy cut short
+//!   never leaves a half-written file and is retried.
 //! - `settings.json` is copied before `history.json`, so a copy cut short is finished on the
 //!   next start (the new folder still has no history).
 
@@ -37,7 +43,10 @@ pub enum Migration {
 }
 
 /// Copy history and settings from `old` into `new` when `new` has no history and `old` has.
+/// Stale temporary files in `new` from an earlier run are deleted first, whatever else happens.
+/// An error copying one file does not stop the other copy; the first error is returned.
 pub fn migrate(old: &Path, new: &Path) -> io::Result<Migration> {
+    remove_stale_temp_files(new)?;
     if exists(&new.join(HISTORY_FILE)) {
         return Ok(Migration::NotNeeded);
     }
@@ -46,16 +55,27 @@ pub fn migrate(old: &Path, new: &Path) -> io::Result<Migration> {
     }
     create_private_dir(new)?;
     let mut copied = Vec::new();
+    let mut first_error = None;
     for name in [SETTINGS_FILE, HISTORY_FILE] {
         let from = old.join(name);
         let to = new.join(name);
         if exists(&to) || !exists(&from) {
             continue;
         }
-        copy_new_private(&from, &to)?;
-        copied.push(name);
+        match copy_new_private(&from, &to) {
+            Ok(true) => copied.push(name),
+            Ok(false) => {}
+            Err(e) => {
+                first_error.get_or_insert_with(|| {
+                    io::Error::new(e.kind(), format!("{}: {e}", from.display()))
+                });
+            }
+        }
     }
-    Ok(Migration::Copied(copied))
+    match first_error {
+        Some(e) => Err(e),
+        None => Ok(Migration::Copied(copied)),
+    }
 }
 
 /// Copy history and settings from the earlier data folder into `new`, if needed.
@@ -70,10 +90,35 @@ fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-/// Copy `from` to `to`, which must not exist yet; on Unix `to` gets mode 0600. A partial copy
-/// is removed.
-fn copy_new_private(from: &Path, to: &Path) -> io::Result<()> {
+/// Suffix of the temporary file a copy is written to before it is moved into place.
+pub const TEMP_SUFFIX: &str = ".migrate-tmp";
+
+/// The temporary file for a copy to `to`, in the same folder.
+fn temp_path(to: &Path) -> PathBuf {
+    let mut name = to.file_name().unwrap_or_default().to_os_string();
+    name.push(TEMP_SUFFIX);
+    to.with_file_name(name)
+}
+
+/// Delete the temporary files an earlier, interrupted migration may have left in `new`.
+fn remove_stale_temp_files(new: &Path) -> io::Result<()> {
+    for name in [SETTINGS_FILE, HISTORY_FILE] {
+        match fs::remove_file(temp_path(&new.join(name))) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Copy `from` to `to` without ever overwriting `to`; on Unix the copy gets mode 0600.
+///
+/// The bytes go to a temporary file next to `to`, which is flushed to disk and then linked
+/// into place; the link fails if `to` exists. Returns `Ok(false)`, leaving `to` as it is, when
+/// `to` already exists. The temporary file is removed in every case.
+fn copy_new_private(from: &Path, to: &Path) -> io::Result<bool> {
     let mut source = fs::File::open(from)?;
+    let tmp = temp_path(to);
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -81,14 +126,29 @@ fn copy_new_private(from: &Path, to: &Path) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut dest = options.open(to)?;
-    let result = io::copy(&mut source, &mut dest).and_then(|_| dest.sync_all());
-    if let Err(e) = result {
-        drop(dest);
-        let _ = fs::remove_file(to);
-        return Err(e);
+    let mut dest = options.open(&tmp)?;
+    let written = io::copy(&mut source, &mut dest).and_then(|_| dest.sync_all());
+    drop(dest);
+    let moved = written.and_then(|()| fs::hard_link(&tmp, to));
+    let _ = fs::remove_file(&tmp);
+    match moved {
+        Ok(()) => {
+            sync_parent(to);
+            Ok(true)
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
     }
-    Ok(())
+}
+
+/// Flush the folder entry of `path` to disk where the system allows it (Unix).
+fn sync_parent(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let _ = fs::File::open(dir).and_then(|d| d.sync_all());
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 #[cfg(test)]
@@ -231,9 +291,87 @@ mod tests {
         let to = tmp.0.join("to");
         fs::write(&from, "old").unwrap();
         fs::write(&to, "new").unwrap();
-        let err = copy_new_private(&from, &to).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert!(!copy_new_private(&from, &to).unwrap());
         assert_eq!(read(&to), "new");
+        assert!(!exists(&temp_path(&to)));
+    }
+
+    #[test]
+    fn a_copy_lands_in_full_and_leaves_no_temporary_file() {
+        let tmp = TempDir::new();
+        let from = tmp.0.join("from");
+        let to = tmp.0.join("to");
+        fs::write(&from, HISTORY).unwrap();
+        assert!(copy_new_private(&from, &to).unwrap());
+        assert_eq!(read(&to), HISTORY);
+        assert!(!exists(&temp_path(&to)));
+    }
+
+    #[test]
+    fn the_temporary_file_sits_next_to_the_target() {
+        let to = Path::new("dir").join(HISTORY_FILE);
+        assert_eq!(
+            temp_path(&to),
+            Path::new("dir").join(format!("{HISTORY_FILE}{TEMP_SUFFIX}"))
+        );
+    }
+
+    #[test]
+    fn a_settings_error_does_not_stop_the_history_copy() {
+        let tmp = TempDir::new();
+        let old = old_with_both(&tmp);
+        // A folder where the settings file should be cannot be read as a file.
+        fs::remove_file(old.join(SETTINGS_FILE)).unwrap();
+        fs::create_dir(old.join(SETTINGS_FILE)).unwrap();
+        let new = tmp.0.join("patina");
+        let err = migrate(&old, &new).unwrap_err();
+        let settings_path = old.join(SETTINGS_FILE).display().to_string();
+        assert!(err.to_string().contains(&settings_path), "{err}");
+        assert_eq!(read(&new.join(HISTORY_FILE)), HISTORY);
+        assert!(!exists(&new.join(SETTINGS_FILE)));
+        assert!(!exists(&temp_path(&new.join(SETTINGS_FILE))));
+        assert!(!exists(&temp_path(&new.join(HISTORY_FILE))));
+    }
+
+    #[test]
+    fn stale_temporary_files_are_removed_and_the_copy_is_redone_in_full() {
+        let tmp = TempDir::new();
+        let old = old_with_both(&tmp);
+        let new = tmp.0.join("patina");
+        fs::create_dir_all(&new).unwrap();
+        // A run killed partway left half-written temporary files.
+        fs::write(temp_path(&new.join(HISTORY_FILE)), &HISTORY[..5]).unwrap();
+        fs::write(temp_path(&new.join(SETTINGS_FILE)), &SETTINGS[..5]).unwrap();
+        let result = migrate(&old, &new).unwrap();
+        assert_eq!(result, Migration::Copied(vec![SETTINGS_FILE, HISTORY_FILE]));
+        assert_eq!(read(&new.join(HISTORY_FILE)), HISTORY);
+        assert_eq!(read(&new.join(SETTINGS_FILE)), SETTINGS);
+        assert!(!exists(&temp_path(&new.join(HISTORY_FILE))));
+        assert!(!exists(&temp_path(&new.join(SETTINGS_FILE))));
+    }
+
+    #[test]
+    fn stale_temporary_files_are_removed_even_when_no_copy_is_needed() {
+        let tmp = TempDir::new();
+        let old = old_with_both(&tmp);
+        let new = tmp.0.join("patina");
+        fs::create_dir_all(&new).unwrap();
+        fs::write(new.join(HISTORY_FILE), "new history").unwrap();
+        fs::write(temp_path(&new.join(SETTINGS_FILE)), "half").unwrap();
+        assert_eq!(migrate(&old, &new).unwrap(), Migration::NotNeeded);
+        assert!(!exists(&temp_path(&new.join(SETTINGS_FILE))));
+        assert_eq!(read(&new.join(HISTORY_FILE)), "new history");
+    }
+
+    #[test]
+    fn a_stale_temporary_path_that_cannot_be_removed_is_reported() {
+        let tmp = TempDir::new();
+        let old = old_with_both(&tmp);
+        let new = tmp.0.join("patina");
+        // A folder in the temporary file's place cannot be removed as a file.
+        fs::create_dir_all(temp_path(&new.join(HISTORY_FILE))).unwrap();
+        assert!(migrate(&old, &new).is_err());
+        assert!(!exists(&new.join(HISTORY_FILE)));
     }
 
     #[test]
@@ -242,6 +380,19 @@ mod tests {
         let to = tmp.0.join("to");
         assert!(copy_new_private(&tmp.0.join("missing"), &to).is_err());
         assert!(!exists(&to));
+        assert!(!exists(&temp_path(&to)));
+    }
+
+    #[test]
+    fn a_failed_read_removes_the_temporary_file() {
+        let tmp = TempDir::new();
+        // A folder opens on Unix but cannot be read as a file.
+        let from = tmp.0.join("folder");
+        fs::create_dir(&from).unwrap();
+        let to = tmp.0.join("to");
+        assert!(copy_new_private(&from, &to).is_err());
+        assert!(!exists(&to));
+        assert!(!exists(&temp_path(&to)));
     }
 
     #[test]
@@ -278,13 +429,53 @@ mod tests {
         for name in [HISTORY_FILE, SETTINGS_FILE] {
             fs::set_permissions(old.join(name), fs::Permissions::from_mode(0o644)).unwrap();
         }
+        let before = snapshot(&old);
         let new = tmp.0.join("nested").join("patina");
         migrate(&old, &new).unwrap();
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&new), 0o700);
         assert_eq!(mode(&new.join(HISTORY_FILE)), 0o600);
         assert_eq!(mode(&new.join(SETTINGS_FILE)), 0o600);
-        // The old files keep their own permissions.
+        // The old folder is byte-for-byte unchanged, permissions included.
+        assert_eq!(snapshot(&old), before);
         assert_eq!(mode(&old.join(HISTORY_FILE)), 0o644);
+    }
+
+    /// Every entry under `dir` with its mode and, for files, its bytes, in name order.
+    #[cfg(unix)]
+    fn snapshot(dir: &Path) -> Vec<(PathBuf, u32, Option<Vec<u8>>)> {
+        use std::os::unix::fs::PermissionsExt;
+        let mut out = vec![(
+            dir.to_path_buf(),
+            fs::metadata(dir).unwrap().permissions().mode(),
+            None,
+        )];
+        let mut entries: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                out.extend(snapshot(&path));
+            } else {
+                let mode = fs::metadata(&path).unwrap().permissions().mode();
+                out.push((path.clone(), mode, Some(fs::read(&path).unwrap())));
+            }
+        }
+        out
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_migration_leaves_the_old_folder_unchanged_on_unix() {
+        let tmp = TempDir::new();
+        let old = old_with_both(&tmp);
+        fs::remove_file(old.join(SETTINGS_FILE)).unwrap();
+        fs::create_dir(old.join(SETTINGS_FILE)).unwrap();
+        let before = snapshot(&old);
+        let new = tmp.0.join("patina");
+        assert!(migrate(&old, &new).is_err());
+        assert_eq!(snapshot(&old), before);
     }
 }
