@@ -24,10 +24,21 @@ const catalog = JSON.parse(await read('public/catalog/apps.json'));
 const apps = catalog.apps;
 const patina = apps.find((a) => a.slug === 'patina');
 const shots = apps.find((a) => a.slug === 'rusty-shot');
-const notes = apps.find((a) => a.slug === 'example-notes');
+// A placeholder entry, as a fixture: the live catalogue lists only real apps.
+const notes = {
+  slug: 'example-notes',
+  name: 'Example: Notes',
+  status: 'placeholder',
+  summary: 'Placeholder entry showing how a listing will look.',
+  category: 'Productivity',
+  platforms: [],
+  downloads: [],
+  source: null,
+  credit: null,
+};
 
 const PAGES = ['public/index.html', 'public/app.html', 'public/requests.html', 'public/about.html', 'public/404.html'];
-const BANNER = 'Proof of concept, not launched. The two apps listed are real betas with unsigned downloads; other entries are placeholder examples.';
+const BANNER = 'Early betas: Patina and Rusty Shot are free, unsigned test builds. Bugs are expected, so please report them.';
 const FOOTER = 'Rusty makes light, fast desktop apps built in Rust. Each one is an original Rusty app with its own name.';
 
 const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -70,6 +81,16 @@ for (const page of PAGES) {
     assert.deepEqual(links, categoriesOf(apps));
   });
 }
+
+test('no page or script says "Proof of concept, not launched" or mentions placeholder examples', async () => {
+  for (const path of await files(join(ROOT, 'public'))) {
+    const rel = relative(ROOT, path).split('\\').join('/');
+    if (!['.html', '.js', '.json'].includes(extname(path))) continue;
+    const text = await readFile(path, 'utf8');
+    assert.doesNotMatch(text, /Proof of concept, not launched/i, rel);
+    assert.doesNotMatch(text, /placeholder examples?|example placeholders?|other entries are placeholder/i, rel);
+  }
+});
 
 test('the current page is marked in the sidebar', async () => {
   assert.match(await read('public/index.html'), /<a class="nav-item" href="\/" aria-current="page">/);
@@ -138,15 +159,12 @@ test('the hero says Rusty makes light, fast desktop apps built in Rust', async (
   assert.match(lede, /^Rusty makes light, fast desktop apps built in Rust\./);
 });
 
-test('no file under public/ names the old apps, except the redirect map and the patina v0.1.0 download URLs', async () => {
+test('no file under public/ names the old apps, except the redirect map', async () => {
   const OLD = /maccy|explain[\s-]+and[\s-]+send/i;
   for (const path of await files(join(ROOT, 'public'))) {
     const rel = relative(ROOT, path).split('\\').join('/');
     if (rel === 'public/js/redirects.js') continue;
-    let text = await readFile(path, 'utf8');
-    if (rel === 'public/catalog/apps.json') {
-      for (const d of patina.downloads) text = text.replace(d.url, '');
-    }
+    const text = await readFile(path, 'utf8');
     assert.doesNotMatch(text, OLD, rel);
   }
 });
@@ -187,7 +205,7 @@ test('pickPrimaryDownloads offers the build for the visitor, or both macOS build
 // Version
 
 test('parseVersion reads X.Y.Z from release file names', () => {
-  for (const d of patina.downloads) assert.equal(parseVersion(d.url), '0.1.0', d.url);
+  for (const d of patina.downloads) assert.equal(parseVersion(d.url), '0.2.0', d.url);
   for (const d of shots.downloads) assert.equal(parseVersion(d.url), '0.2.0', d.url);
   assert.equal(appVersion(shots), '0.2.0');
   assert.equal(parseVersion('app-1.2.0-beta.1-macos-arm64.zip'), '1.2.0-beta.1');
@@ -195,7 +213,7 @@ test('parseVersion reads X.Y.Z from release file names', () => {
   assert.equal(parseVersion('app-macos-arm64.zip'), null);
   assert.equal(parseVersion('app1.2.3.zip'), null);
   assert.equal(parseVersion(''), null);
-  assert.equal(appVersion(patina), '0.1.0');
+  assert.equal(appVersion(patina), '0.2.0');
   assert.equal(appVersion(notes), null);
 });
 
@@ -208,14 +226,16 @@ test('filterApps matches name or summary, ignoring case and spaces, and filters 
   assert.deepEqual(slugs(filterApps(apps, { query: '  CLIPBOARD  ' })), ['patina']);
   assert.deepEqual(slugs(filterApps(apps, { query: '' })), slugs(apps));
   assert.deepEqual(slugs(filterApps(apps, {})), slugs(apps));
-  assert.deepEqual(slugs(filterApps(apps, { category: 'Productivity' })), ['example-notes']);
+  assert.deepEqual(slugs(filterApps(apps, { category: 'Productivity' })), []);
+  assert.deepEqual(slugs(filterApps([...apps, notes], { category: 'Productivity' })), ['example-notes']);
   assert.deepEqual(slugs(filterApps(apps, { category: 'Utilities', query: 'screenshot' })), ['rusty-shot']);
   assert.deepEqual(filterApps(apps, { category: 'Games' }), []);
   assert.deepEqual(filterApps(apps, { query: 'nothing matches this' }), []);
 });
 
 test('categoriesOf lists unique, non-empty, sorted categories', () => {
-  assert.deepEqual(categoriesOf(apps), ['Productivity', 'Utilities']);
+  assert.deepEqual(categoriesOf(apps), ['Utilities']);
+  assert.deepEqual(categoriesOf([...apps, notes]), ['Productivity', 'Utilities']);
   assert.deepEqual(categoriesOf([{ category: 'B' }, { category: '' }, { category: 'A' }, { category: 'B' }, {}]), ['A', 'B']);
 });
 
@@ -231,7 +251,7 @@ test('pickFeatured prefers the first released entry with downloads', () => {
 test('appStats shows exactly the six catalogue-derived stats', () => {
   assert.deepEqual(appStats(patina), [
     { label: 'Status', value: 'Beta' },
-    { label: 'Version', value: '0.1.0' },
+    { label: 'Version', value: '0.2.0' },
     { label: 'Platforms', value: 'macOS, Windows, Linux' },
     { label: 'Category', value: 'Utilities' },
     { label: 'Licence/Credit', value: 'Independent build' },

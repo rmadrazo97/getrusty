@@ -2,7 +2,9 @@
 // that breaks one fails CI. The rules:
 //   1. A catalogue entry is an original Rusty app with its own name. Entries have no
 //      alternativeTo field, and neither the name nor the summary says "alternative to X" or
-//      "X alternative"; the name does not say "in Rust".
+//      "X alternative"; the name does not say "in Rust". On the site (public/), no HTML page or
+//      JavaScript file says "alternative to X" or "X alternative" either. Exempt: the requests
+//      form's internal alternativeTo field name and the slug redirect map (old slugs).
 //   2. No logos or artwork of other apps: the only images allowed are Rusty's own, in
 //      public/brand/ (and public/favicon.svg), and catalogue entries have no image fields.
 //   3. One phrase is banned everywhere (the name of a certain vendor's app marketplace). It is
@@ -38,6 +40,15 @@ export async function walk(dir = ROOT) {
     else out.push(path);
   }
   return out;
+}
+
+const SITE_SCRIPT_EXT = new Set(['.js', '.mjs']);
+// The slug redirect map (public/js/redirects.js) keeps old slugs, some of which say "alternative".
+const REDIRECT_MAP = /SLUG_REDIRECTS\s*=\s*Object\.freeze\(\{[^}]*\}\)/g;
+
+/** Visible text of a site file with the exempt parts (field name, redirect map) taken out. */
+export function visibleSiteText(text) {
+  return text.replace(REDIRECT_MAP, '').replace(/\balternativeTo\b/g, '');
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -123,7 +134,7 @@ export async function checkTree(otherApps = [], root = ROOT) {
     // What visitors see: the site. Specs and notes may quote the rule itself.
     if (rel.startsWith('public/')) {
       for (const re of inRust) if (re.test(text)) problems.push(`${rel}: says "<app> in Rust"`);
-      if (ext === '.html' && ALTERNATIVE.test(text)) problems.push(`${rel}: presents an app as an alternative (rule 1)`);
+      if ((ext === '.html' || SITE_SCRIPT_EXT.has(ext)) && ALTERNATIVE.test(visibleSiteText(text))) problems.push(`${rel}: presents an app as an alternative (rule 1)`);
     }
   }
   return problems;

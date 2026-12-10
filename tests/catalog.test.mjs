@@ -8,12 +8,11 @@ import { downloadLabel } from '../public/js/catalog.js';
 const catalog = JSON.parse(await readFile(join(ROOT, 'public/catalog/apps.json'), 'utf8'));
 const patina = catalog.apps.find((a) => a.slug === 'patina');
 const shot = catalog.apps.find((a) => a.slug === 'rusty-shot');
-// Patina keeps its v0.1.0 release assets until a v0.2.0 release exists.
-const PATINA_RELEASE = 'https://github.com/rmadrazo97/getrusty/releases/download/maccy-alternative-v0.1.0/maccy-alternative-0.1.0-';
+const PATINA_RELEASE = 'https://github.com/rmadrazo97/getrusty/releases/download/patina-v0.2.0/patina-0.2.0-';
 const SHOT_RELEASE = 'https://github.com/rmadrazo97/getrusty/releases/download/rusty-shot-v0.2.0/rusty-shot-0.2.0-';
 const OTHER_APPS = /maccy|explain and send|chrome|extension|alternative/i;
 
-test('Patina is an original app that lists the v0.1.0 beta downloads in order', () => {
+test('Patina is an original app that lists the four v0.2.0 release assets in order', () => {
   assert.equal(patina.name, 'Patina');
   assert.equal(patina.status, 'beta');
   assert.equal('alternativeTo' in patina, false);
@@ -34,7 +33,7 @@ test('the Patina summary describes the clipboard manager and names no other app'
   }
   assert.doesNotMatch(patina.summary, OTHER_APPS);
   assert.doesNotMatch(patina.summary, /requested|not built/i);
-  assert.match(patina.summary, /v0\.1\.0 \(beta\) for macOS \(Apple Silicon and Intel\), Windows and Linux/);
+  assert.match(patina.summary, /v0\.2\.0 \(beta\) for macOS \(Apple Silicon and Intel\), Windows and Linux/);
   assert.match(patina.summary, /unsigned/);
   assert.match(patina.summary, /System Settings → Privacy & Security → Open Anyway/);
 });
@@ -56,6 +55,11 @@ test('Rusty Shot is an original app that lists the four v0.2.0 release assets', 
 test('the Rusty Shot summary covers capture, mark-up, copy and save and names no other app', () => {
   for (const word of [/capture/i, /mark it up/, /copy/, /save/]) assert.match(shot.summary, word);
   assert.doesNotMatch(shot.summary, OTHER_APPS);
+});
+
+test('the catalogue has exactly two entries, Patina and Rusty Shot', () => {
+  assert.deepEqual(catalog.apps.map((a) => a.slug), ['patina', 'rusty-shot']);
+  assert.equal(catalog.apps.some((a) => a.slug === 'example-notes' || a.name === 'Example: Notes'), false);
 });
 
 test('no entry has an alternativeTo field', () => {
