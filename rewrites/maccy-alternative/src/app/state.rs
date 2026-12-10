@@ -90,8 +90,9 @@ pub fn now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Show the window in `view`. Safe to call from any thread: it sends the viewport commands
-/// itself and wakes the UI, since `update` may not run while the window is hidden.
+/// Show the window in `view`: the one path for tray Open, tray Settings and the hotkey. It
+/// reveals the window natively first (on Windows a hidden window draws no frame, so queued
+/// viewport commands alone never run), then sends the viewport commands and wakes the UI.
 pub fn show(ctx: &egui::Context, shared: &Shared, view: View) {
     {
         let mut state = lock(shared);
@@ -101,6 +102,7 @@ pub fn show(ctx: &egui::Context, shared: &Shared, view: View) {
         state.visible = true;
         state.opened = true;
     }
+    super::platform::reveal_window();
     ctx.send_viewport_cmd(ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd(ViewportCommand::Focus);

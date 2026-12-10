@@ -143,10 +143,23 @@ EOF
 </plist>
 EOF
     cp LICENSE README.md "$APP/Contents/Resources/"
-    codesign --force --deep -s - "$APP"
+    # Ad-hoc sign the whole bundle now that Info.plist and every resource are in place, and stop
+    # if it does not verify (a bundle that fails shows as damaged once downloaded). Extended
+    # attributes can break the seal, so they are cleared first.
+    xattr -cr "$APP"
+    codesign --force --deep --sign - --timestamp=none "$APP" || die "cannot sign $APP"
+    codesign --verify --deep --strict --verbose=2 "$APP" || die "signature verification failed for $APP"
     ASSET="$OUT/$NAME.zip"
     rm -f "$ASSET"
     ditto -c -k --keepParent "$APP" "$ASSET"
+    # The copy a user downloads must verify too.
+    CHECK="$STAGE/verify"
+    rm -rf "$CHECK"
+    mkdir -p "$CHECK"
+    ditto -x -k "$ASSET" "$CHECK"
+    codesign --verify --deep --strict --verbose=2 "$CHECK/$APP_NAME.app" \
+      || die "signature verification failed for the zipped $APP_NAME.app"
+    rm -rf "$CHECK"
     ;;
 
   windows-*)

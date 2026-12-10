@@ -11,7 +11,7 @@
 use std::cell::RefCell;
 
 use eframe::egui;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use maccy_alternative::{name_and_version, APP_NAME};
@@ -64,43 +64,56 @@ pub fn create(ctx: egui::Context, shared: Shared) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
 
-    let ids = (
-        open.id().clone(),
-        pause.id().clone(),
-        clear.id().clone(),
-        settings.id().clone(),
-        quit.id().clone(),
-    );
+    let ids = MenuIds {
+        open: open.id().clone(),
+        pause: pause.id().clone(),
+        clear: clear.id().clone(),
+        settings: settings.id().clone(),
+        quit: quit.id().clone(),
+    };
     TRAY.with(|t| *t.borrow_mut() = Some(tray));
     HOTKEY_ERROR.with(|h| *h.borrow_mut() = hotkey_error);
     PAUSE_ITEM.with(|p| *p.borrow_mut() = Some(pause));
 
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-        let (open, pause, clear, settings, quit) = &ids;
-        let id = &event.id;
-        if id == open {
-            state::show(&ctx, &shared, View::Popup);
-        } else if id == pause {
-            let paused = {
-                let mut s = lock(&shared);
-                let paused = !s.history.is_paused();
-                s.history.set_paused(paused);
-                paused
-            };
-            set_paused_look(paused);
-            ctx.request_repaint();
-        } else if id == clear {
-            let s = &mut *lock(&shared);
-            s.history.clear();
-            s.save_history();
-            ctx.request_repaint();
-        } else if id == settings {
-            state::show(&ctx, &shared, View::Settings);
-        } else if id == quit {
-            state::quit(&shared);
-        }
+        on_menu(&ctx, &shared, &ids, &event.id);
     }));
     Ok(())
+}
+
+/// The ids of the menu entries that do something.
+struct MenuIds {
+    open: MenuId,
+    pause: MenuId,
+    clear: MenuId,
+    settings: MenuId,
+    quit: MenuId,
+}
+
+/// Handle a menu click. Open and Settings go through `state::show`, the same path as the
+/// hotkey, so the window is revealed natively even while hidden.
+fn on_menu(ctx: &egui::Context, shared: &Shared, ids: &MenuIds, id: &MenuId) {
+    if id == &ids.open {
+        state::show(ctx, shared, View::Popup);
+    } else if id == &ids.pause {
+        let paused = {
+            let mut s = lock(shared);
+            let paused = !s.history.is_paused();
+            s.history.set_paused(paused);
+            paused
+        };
+        set_paused_look(paused);
+        ctx.request_repaint();
+    } else if id == &ids.clear {
+        let s = &mut *lock(shared);
+        s.history.clear();
+        s.save_history();
+        ctx.request_repaint();
+    } else if id == &ids.settings {
+        state::show(ctx, shared, View::Settings);
+    } else if id == &ids.quit {
+        state::quit(shared);
+    }
 }
 
 /// Update the pause entry and the tooltip. Runs on the tray's thread.
@@ -175,7 +188,63 @@ pub fn spawn(ctx: egui::Context, shared: Shared) {
 
 #[cfg(test)]
 mod tests {
-    use super::{hotkey_menu_text, tooltip};
+    use super::{hotkey_menu_text, on_menu, tooltip, MenuId, MenuIds};
+    use crate::app::platform;
+    use crate::app::state::{lock, Shared, State, View};
+    use eframe::egui;
+    use maccy_alternative::store::Store;
+    use std::sync::{Arc, Mutex};
+
+    fn ids() -> MenuIds {
+        MenuIds {
+            open: MenuId::new("open"),
+            pause: MenuId::new("pause"),
+            clear: MenuId::new("clear"),
+            settings: MenuId::new("settings"),
+            quit: MenuId::new("quit"),
+        }
+    }
+
+    fn hidden_state() -> Shared {
+        // Nothing is written: the folder is only read, and it does not exist.
+        let dir = std::env::temp_dir().join(format!(
+            "maccy-alternative-tray-test-{}-never-created",
+            std::process::id()
+        ));
+        Arc::new(Mutex::new(State::new(Store::new(dir))))
+    }
+
+    #[test]
+    fn open_and_settings_use_the_shared_show_path() {
+        let ctx = egui::Context::default();
+        let ids = ids();
+        for (id, view) in [
+            (MenuId::new("open"), View::Popup),
+            (MenuId::new("settings"), View::Settings),
+        ] {
+            let shared = hidden_state();
+            let reveals = platform::reveals();
+            on_menu(&ctx, &shared, &ids, &id);
+            assert_eq!(platform::reveals(), reveals + 1, "{id:?} reveals natively");
+            let s = lock(&shared);
+            assert!(s.visible && s.opened);
+            assert_eq!(s.view, view);
+        }
+    }
+
+    #[test]
+    fn pause_toggles_capturing_without_showing() {
+        let ctx = egui::Context::default();
+        let shared = hidden_state();
+        let reveals = platform::reveals();
+        on_menu(&ctx, &shared, &ids(), &MenuId::new("pause"));
+        assert!(lock(&shared).history.is_paused());
+        on_menu(&ctx, &shared, &ids(), &MenuId::new("pause"));
+        assert!(!lock(&shared).history.is_paused());
+        on_menu(&ctx, &shared, &ids(), &MenuId::new("unknown"));
+        assert_eq!(platform::reveals(), reveals);
+        assert!(!lock(&shared).visible);
+    }
 
     #[test]
     fn tooltip_shows_pause_and_hotkey_failure() {

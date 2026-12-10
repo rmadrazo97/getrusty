@@ -21,8 +21,6 @@ const POPUP_SIZE: [f32; 2] = [420.0, 480.0];
 /// Characters shown per row before the text is cut.
 const ROW_CHARS: usize = 80;
 const POLL: Duration = Duration::from_millis(500);
-/// How often the hidden window wakes on Windows.
-const HIDDEN_TICK: Duration = Duration::from_millis(250);
 
 /// Start the app. Returns when the event loop ends.
 pub fn run() -> ExitCode {
@@ -379,12 +377,9 @@ impl eframe::App for App {
             platform::activate_app();
         }
         if !visible {
+            // No timed repaint while hidden: a hidden window may never draw, so showing it is
+            // left to `state::show`, which reveals it natively.
             egui::CentralPanel::default().show(ctx, |_| {});
-            // Windows: keep the event loop ticking while hidden, so a hotkey that arrives
-            // then is handled and the popup reliably reappears.
-            if cfg!(windows) {
-                ctx.request_repaint_after(HIDDEN_TICK);
-            }
             return;
         }
 
@@ -449,45 +444,13 @@ fn register_hotkey(ctx: egui::Context, shared: Shared) -> Result<GlobalHotKeyMan
     Ok(manager)
 }
 
-/// How a hotkey press brings the popup back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reveal {
-    /// Viewport commands and a repaint: the UI shows the window.
-    Viewport,
-    /// Windows, while hidden: show the window and bring it to the front through the Windows
-    /// API first (a hidden window gets no paint events, so queued commands may never run),
-    /// then the viewport commands as usual.
-    Native,
-}
-
-/// Decide how to bring the popup back: natively only on Windows, while the window is hidden
-/// and its handle is known.
-fn reveal(windows: bool, visible: bool, have_handle: bool) -> Reveal {
-    if windows && !visible && have_handle {
-        Reveal::Native
-    } else {
-        Reveal::Viewport
-    }
-}
-
-/// Handle a hotkey event. It runs whether or not the window is shown: while the popup is
-/// hidden, eframe may not run `update`, so this shows the window itself (on Windows through
-/// the Windows API) and requests a repaint to wake the event loop.
+/// Handle a hotkey event. It runs whether or not the window is shown, and opens the popup
+/// through `state::show`, the same path as the tray's Open and Settings.
 fn on_hotkey(ctx: &egui::Context, shared: &Shared, id: u32, event: GlobalHotKeyEvent) {
     if event.id != id || event.state != HotKeyState::Pressed {
         return;
     }
-    let visible = lock(shared).visible;
-    #[cfg(windows)]
-    let have_handle = platform::has_window();
-    #[cfg(not(windows))]
-    let have_handle = false;
-    if reveal(cfg!(windows), visible, have_handle) == Reveal::Native {
-        #[cfg(windows)]
-        platform::show_window();
-    }
     state::show(ctx, shared, View::Popup);
-    ctx.request_repaint();
 }
 
 /// Poll the clipboard about every 500 ms and offer new text to the history.
@@ -560,7 +523,13 @@ mod tests {
             id: 7,
             state: HotKeyState::Pressed,
         };
+        let reveals = platform::reveals();
         on_hotkey(&ctx, &shared, 7, press);
+        assert_eq!(
+            platform::reveals(),
+            reveals + 1,
+            "the shared show path reveals natively"
+        );
         assert!(
             repaints.load(Ordering::SeqCst) > 0,
             "the hidden window is woken"
@@ -583,18 +552,10 @@ mod tests {
             id: 8,
             state: HotKeyState::Pressed,
         };
+        let reveals = platform::reveals();
         on_hotkey(&ctx, &shared, 7, other);
         assert!(!lock(&shared).visible);
-    }
-
-    #[test]
-    fn hidden_popup_on_windows_is_shown_natively() {
-        assert_eq!(reveal(true, false, true), Reveal::Native);
-        // Already visible, no handle yet, or not Windows: the usual viewport commands.
-        assert_eq!(reveal(true, true, true), Reveal::Viewport);
-        assert_eq!(reveal(true, false, false), Reveal::Viewport);
-        assert_eq!(reveal(false, false, true), Reveal::Viewport);
-        assert_eq!(reveal(false, true, false), Reveal::Viewport);
+        assert_eq!(platform::reveals(), reveals);
     }
 
     #[test]
