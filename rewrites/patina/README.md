@@ -19,7 +19,7 @@ Download the file for your system from the GitHub Releases page. The downloads a
 ### macOS
 
 1. Unzip `patina-<version>-macos-arm64.zip` (Apple silicon) or `patina-<version>-macos-x86_64.zip` (Intel).
-2. Move `Patina.app` to Applications.
+2. Open `Patina.app`. Started from anywhere outside an Applications folder (the download folder, or the dmg when you use one), it moves itself: it copies itself to `/Applications` (or to `~/Applications` when you have no admin rights), starts from there and ejects the dmg it came from. Nothing to drag, and no message unless something fails; then it says so once and keeps running from where you started it. An equal or newer copy already in Applications is never replaced: that copy opens instead.
 3. The build is not signed or notarized, so macOS blocks it the first time. After the first launch it starts normally.
    - macOS 14 and earlier: **right-click the app and choose Open**, then confirm Open.
    - macOS 15 and later (right-click Open no longer offers the bypass): open the app once and dismiss the warning, then go to System Settings, **Privacy & Security**, scroll down to Security and click **Open Anyway** next to the message about Patina, and confirm. Or remove the download quarantine in Terminal: `xattr -dr com.apple.quarantine "/Applications/Patina.app"`.

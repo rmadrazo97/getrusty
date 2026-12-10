@@ -7,7 +7,14 @@ fn main() -> eframe::Result {
     if let Some(code) = command(std::env::args_os()) {
         std::process::exit(code);
     }
+    self_install();
     rusty_shot::app::run()
+}
+
+/// macOS: from the dmg (or anywhere outside Applications), install and relaunch from there.
+/// Returns when there is nothing to do, or after telling the user the copy failed.
+fn self_install() {
+    rusty_shot::self_install::at_launch(rusty_shot::messages::APP_NAME, rusty_shot::version());
 }
 
 /// Runs a command-line option before any UI starts and returns its exit code; `None` starts the
@@ -28,7 +35,7 @@ fn command(args: impl Iterator<Item = OsString>) -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::command;
+    use super::{command, self_install};
     use std::ffi::OsString;
 
     fn args(list: &[&str]) -> impl Iterator<Item = OsString> {
@@ -62,6 +69,12 @@ mod tests {
         assert_eq!(code, Some(0));
         assert!(dir.join("icon_16x16.png").is_file());
         assert!(dir.join("icon_512x512@2x.png").is_file());
+    }
+
+    #[test]
+    fn self_install_returns_when_not_run_from_a_bundle() {
+        // Tests never run from a .app bundle: the app must go on starting, not exit.
+        self_install();
     }
 
     #[test]

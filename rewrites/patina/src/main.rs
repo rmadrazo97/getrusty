@@ -11,8 +11,17 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match command(&args) {
         Some(code) => code,
-        None => app::run(),
+        None => {
+            self_install();
+            app::run()
+        }
     }
+}
+
+/// macOS: from the dmg (or anywhere outside Applications), install and relaunch from there.
+/// Returns when there is nothing to do, or after telling the user the copy failed.
+fn self_install() {
+    patina::self_install::at_launch(patina::APP_NAME, patina::VERSION);
 }
 
 /// Run a command-line option, before any UI or display starts. `None`: start the app.
@@ -57,7 +66,7 @@ fn write_icon(args: &[String]) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{command, write_icon};
+    use super::{command, self_install, write_icon};
     use std::process::ExitCode;
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -78,6 +87,12 @@ mod tests {
         assert_eq!(command(&args(&["--write-icon"])), Some(ExitCode::from(2)));
         assert_eq!(command(&args(&[])), None);
         assert_eq!(command(&args(&["--other"])), None);
+    }
+
+    #[test]
+    fn self_install_returns_when_not_run_from_a_bundle() {
+        // Tests never run from a .app bundle: the app must go on starting, not exit.
+        self_install();
     }
 
     #[test]

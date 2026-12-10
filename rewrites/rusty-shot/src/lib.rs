@@ -13,6 +13,7 @@ pub mod geometry;
 pub mod hotkey;
 pub mod icon;
 pub mod messages;
+pub mod self_install;
 pub mod settings;
 pub mod tray;
 
