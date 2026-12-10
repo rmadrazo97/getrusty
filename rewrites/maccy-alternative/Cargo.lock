@@ -1647,6 +1647,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "png 0.17.16",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "tray-icon",

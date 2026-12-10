@@ -13,11 +13,10 @@ use global_hotkey::hotkey::{Code, HotKey, Modifiers as HotKeyModifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use maccy_alternative::settings::{MAX_HISTORY_LIMIT, MIN_HISTORY_LIMIT};
 use maccy_alternative::store::Store;
-use maccy_alternative::{search, OfferResult};
+use maccy_alternative::{search, OfferResult, APP_ID, APP_NAME};
 
 use state::{hide, lock, now, Shared, State, View};
 
-const APP_NAME: &str = "Maccy alternative";
 const POPUP_SIZE: [f32; 2] = [420.0, 480.0];
 /// Characters shown per row before the text is cut.
 const ROW_CHARS: usize = 80;
@@ -27,11 +26,11 @@ const HIDDEN_TICK: Duration = Duration::from_millis(250);
 
 /// Start the app. Returns when the event loop ends.
 pub fn run() -> ExitCode {
-    let Some(dirs) = directories::ProjectDirs::from("app", "getrusty", "maccy-alternative") else {
+    let Some(data_dir) = maccy_alternative::data_dir() else {
         eprintln!("maccy-alternative: cannot find a data folder for this user");
         return ExitCode::FAILURE;
     };
-    let store = Store::new(dirs.data_dir());
+    let store = Store::new(data_dir);
     let shared: Shared = Arc::new(Mutex::new(State::new(store)));
 
     let icon_size = 64;
@@ -43,7 +42,7 @@ pub fn run() -> ExitCode {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(APP_NAME)
-            .with_app_id("maccy-alternative")
+            .with_app_id(APP_ID)
             .with_inner_size(POPUP_SIZE)
             .with_resizable(false)
             .with_decorations(false)
@@ -84,6 +83,15 @@ struct App {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, shared: Shared) -> Self {
         let ctx = cc.egui_ctx.clone();
+        // Windows: keep the window handle, so the hotkey can show the hidden popup directly.
+        #[cfg(windows)]
+        {
+            use raw_window_handle::HasWindowHandle;
+            match cc.window_handle() {
+                Ok(handle) => platform::remember_window(handle.as_raw()),
+                Err(e) => eprintln!("maccy-alternative: no window handle: {e}"),
+            }
+        }
         // The hotkey first, so the tray can show a registration failure.
         let hotkeys = match register_hotkey(ctx.clone(), shared.clone()) {
             Ok(manager) => Some(manager),
@@ -441,12 +449,42 @@ fn register_hotkey(ctx: egui::Context, shared: Shared) -> Result<GlobalHotKeyMan
     Ok(manager)
 }
 
+/// How a hotkey press brings the popup back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reveal {
+    /// Viewport commands and a repaint: the UI shows the window.
+    Viewport,
+    /// Windows, while hidden: show the window and bring it to the front through the Windows
+    /// API first (a hidden window gets no paint events, so queued commands may never run),
+    /// then the viewport commands as usual.
+    Native,
+}
+
+/// Decide how to bring the popup back: natively only on Windows, while the window is hidden
+/// and its handle is known.
+fn reveal(windows: bool, visible: bool, have_handle: bool) -> Reveal {
+    if windows && !visible && have_handle {
+        Reveal::Native
+    } else {
+        Reveal::Viewport
+    }
+}
+
 /// Handle a hotkey event. It runs whether or not the window is shown: while the popup is
-/// hidden, eframe may not run `update` (on Windows a hidden window gets no paint events), so
-/// this shows the window itself and requests a repaint to wake the event loop.
+/// hidden, eframe may not run `update`, so this shows the window itself (on Windows through
+/// the Windows API) and requests a repaint to wake the event loop.
 fn on_hotkey(ctx: &egui::Context, shared: &Shared, id: u32, event: GlobalHotKeyEvent) {
     if event.id != id || event.state != HotKeyState::Pressed {
         return;
+    }
+    let visible = lock(shared).visible;
+    #[cfg(windows)]
+    let have_handle = platform::has_window();
+    #[cfg(not(windows))]
+    let have_handle = false;
+    if reveal(cfg!(windows), visible, have_handle) == Reveal::Native {
+        #[cfg(windows)]
+        platform::show_window();
     }
     state::show(ctx, shared, View::Popup);
     ctx.request_repaint();
@@ -547,6 +585,16 @@ mod tests {
         };
         on_hotkey(&ctx, &shared, 7, other);
         assert!(!lock(&shared).visible);
+    }
+
+    #[test]
+    fn hidden_popup_on_windows_is_shown_natively() {
+        assert_eq!(reveal(true, false, true), Reveal::Native);
+        // Already visible, no handle yet, or not Windows: the usual viewport commands.
+        assert_eq!(reveal(true, true, true), Reveal::Viewport);
+        assert_eq!(reveal(true, false, false), Reveal::Viewport);
+        assert_eq!(reveal(false, false, true), Reveal::Viewport);
+        assert_eq!(reveal(false, true, false), Reveal::Viewport);
     }
 
     #[test]

@@ -9,11 +9,23 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("--write-icon") {
-        // Used by scripts/package.sh. Runs before any UI or display starts.
-        return write_icon(&args[1..]);
+    match command(&args) {
+        Some(code) => code,
+        None => app::run(),
     }
-    app::run()
+}
+
+/// Run a command-line option, before any UI or display starts. `None`: start the app.
+fn command(args: &[String]) -> Option<ExitCode> {
+    match args.first().map(String::as_str) {
+        // Used by scripts/package.sh.
+        Some("--write-icon") => Some(write_icon(&args[1..])),
+        Some("--version") => {
+            println!("{}", maccy_alternative::name_and_version());
+            Some(ExitCode::SUCCESS)
+        }
+        _ => None,
+    }
 }
 
 /// `--write-icon <path.png> <size>`: write Rusty's icon as a PNG and exit.
@@ -45,7 +57,7 @@ fn write_icon(args: &[String]) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::write_icon;
+    use super::{command, write_icon};
     use std::process::ExitCode;
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -60,6 +72,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn version_and_write_icon_run_before_the_app() {
+        assert_eq!(command(&args(&["--version"])), Some(ExitCode::SUCCESS));
+        assert_eq!(command(&args(&["--write-icon"])), Some(ExitCode::from(2)));
+        assert_eq!(command(&args(&[])), None);
+        assert_eq!(command(&args(&["--other"])), None);
     }
 
     #[test]

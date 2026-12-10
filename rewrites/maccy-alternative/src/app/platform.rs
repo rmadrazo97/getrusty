@@ -148,6 +148,54 @@ pub fn hide_app() {
     }
 }
 
+/// Windows: the popup's window handle (`HWND`), 0 until the window exists.
+#[cfg(windows)]
+static WINDOW: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// Windows: keep the popup's window handle, so the hotkey can show the window directly.
+#[cfg(windows)]
+pub fn remember_window(handle: raw_window_handle::RawWindowHandle) {
+    if let raw_window_handle::RawWindowHandle::Win32(h) = handle {
+        WINDOW.store(h.hwnd.get(), std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Windows: true once the popup's window handle is known.
+#[cfg(windows)]
+pub fn has_window() -> bool {
+    WINDOW.load(std::sync::atomic::Ordering::SeqCst) != 0
+}
+
+/// Windows: show the popup and bring it to the front through the Windows API. A hidden window
+/// gets no paint events, so viewport commands queued for it may never run. Returns false when
+/// the handle is not known yet.
+#[cfg(windows)]
+pub fn show_window() -> bool {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+
+    let raw = WINDOW.load(std::sync::atomic::Ordering::SeqCst);
+    if raw == 0 {
+        return false;
+    }
+    let hwnd = raw as HWND;
+    // SAFETY: `hwnd` is the popup's own window, which lives as long as the event loop; these
+    // calls take only the handle and fail harmlessly if it is no longer valid.
+    unsafe {
+        let cmd = if IsIconic(hwnd) != 0 {
+            SW_RESTORE
+        } else {
+            SW_SHOW
+        };
+        ShowWindow(hwnd, cmd);
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+    }
+    true
+}
+
 /// Other platforms: the window manager handles activation.
 #[cfg(not(target_os = "macos"))]
 pub fn activate_app() {}

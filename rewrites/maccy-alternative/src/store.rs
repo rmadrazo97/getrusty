@@ -7,6 +7,9 @@
 //! - A file that does not parse is moved aside to `<name>.corrupt` (or `<name>.corrupt.1`,
 //!   `.2`, ... when that exists, so an older backup is never overwritten) and the app starts
 //!   empty.
+//! - When a history file does not parse and cannot be moved aside, it is left in place and
+//!   saving history is blocked, as for an unreadable file: a save would overwrite the only copy.
+//!   Each save retries the load (and so the move) first.
 //! - A history file that exists but cannot be read (any error other than not-found) is left
 //!   untouched, and saving history is blocked until a later load succeeds; each save retries
 //!   the load first and merges what it finds.
@@ -47,6 +50,9 @@ pub enum LoadStatus {
     Missing,
     /// The file did not parse and was moved aside to this path.
     Corrupt(PathBuf),
+    /// The file did not parse and could not be moved aside (the error text). It was left
+    /// untouched.
+    CorruptNotMoved(String),
     /// The file exists but could not be read (the error text). It was left untouched.
     Unreadable(String),
 }
@@ -55,8 +61,11 @@ pub enum LoadStatus {
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: PathBuf,
-    /// Set while the history file could not be read: saving would overwrite it.
+    /// Set while the history file could not be read, or did not parse and could not be moved
+    /// aside: saving would overwrite it.
     history_blocked: bool,
+    /// Moves a file that does not parse aside (`fs::rename`; replaced in tests).
+    move_aside: fn(&Path, &Path) -> io::Result<()>,
 }
 
 impl Store {
@@ -64,6 +73,7 @@ impl Store {
         Self {
             dir: dir.into(),
             history_blocked: false,
+            move_aside: rename,
         }
     }
 
@@ -79,7 +89,8 @@ impl Store {
         self.dir.join(SETTINGS_FILE)
     }
 
-    /// True while saving history is blocked because the history file could not be read.
+    /// True while saving history is blocked because the history file could not be read, or
+    /// did not parse and could not be moved aside.
     pub fn history_blocked(&self) -> bool {
         self.history_blocked
     }
@@ -92,9 +103,15 @@ impl Store {
     }
 
     fn load_history_items(&mut self) -> (Vec<Item>, LoadStatus) {
-        let (file, status) =
-            load_json::<HistoryFile>(&self.history_path(), |f| f.version == HISTORY_VERSION);
-        self.history_blocked = matches!(status, LoadStatus::Unreadable(_));
+        let (file, status) = load_json::<HistoryFile>(
+            &self.history_path(),
+            |f| f.version == HISTORY_VERSION,
+            self.move_aside,
+        );
+        self.history_blocked = matches!(
+            status,
+            LoadStatus::Unreadable(_) | LoadStatus::CorruptNotMoved(_)
+        );
         (file.map(|f| f.items).unwrap_or_default(), status)
     }
 
@@ -104,11 +121,20 @@ impl Store {
     pub fn save_history(&mut self, history: &mut History) -> io::Result<()> {
         if self.history_blocked {
             let (items, status) = self.load_history_items();
-            if let LoadStatus::Unreadable(e) = status {
-                return Err(io::Error::other(format!(
-                    "{} cannot be read ({e}); not saving over it",
-                    self.history_path().display()
-                )));
+            match status {
+                LoadStatus::Unreadable(e) => {
+                    return Err(io::Error::other(format!(
+                        "{} cannot be read ({e}); not saving over it",
+                        self.history_path().display()
+                    )));
+                }
+                LoadStatus::CorruptNotMoved(e) => {
+                    return Err(io::Error::other(format!(
+                        "{} did not parse and cannot be moved aside ({e}); not saving over it",
+                        self.history_path().display()
+                    )));
+                }
+                _ => {}
             }
             history.merge_saved(items);
         }
@@ -120,7 +146,7 @@ impl Store {
     }
 
     pub fn load_settings(&self) -> (Settings, LoadStatus) {
-        let (settings, status) = load_json::<Settings>(&self.settings_path(), |_| true);
+        let (settings, status) = load_json::<Settings>(&self.settings_path(), |_| true, rename);
         let mut settings = settings.unwrap_or_default();
         settings.history_limit = settings.effective_limit();
         (settings, status)
@@ -131,9 +157,14 @@ impl Store {
     }
 }
 
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)
+}
+
 fn load_json<T: DeserializeOwned>(
     path: &Path,
     valid: impl Fn(&T) -> bool,
+    move_aside: fn(&Path, &Path) -> io::Result<()>,
 ) -> (Option<T>, LoadStatus) {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -147,18 +178,18 @@ fn load_json<T: DeserializeOwned>(
         Ok(value) if valid(&value) => (Some(value), LoadStatus::Loaded),
         _ => {
             let aside = free_corrupt_path(path);
-            if let Err(e) = fs::rename(path, &aside) {
+            if let Err(e) = move_aside(path, &aside) {
                 eprintln!(
-                    "maccy-alternative: cannot move {} aside: {e}",
+                    "maccy-alternative: {} did not parse and cannot be moved aside: {e}",
                     path.display()
                 );
-            } else {
-                eprintln!(
-                    "maccy-alternative: {} did not parse; moved to {}",
-                    path.display(),
-                    aside.display()
-                );
+                return (None, LoadStatus::CorruptNotMoved(e.to_string()));
             }
+            eprintln!(
+                "maccy-alternative: {} did not parse; moved to {}",
+                path.display(),
+                aside.display()
+            );
             (None, LoadStatus::Corrupt(aside))
         }
     }
@@ -423,6 +454,66 @@ mod tests {
         let (loaded, status) = store.load_history(200);
         assert_eq!(status, LoadStatus::Loaded);
         assert_eq!(loaded.items(), h.items());
+    }
+
+    fn failing_move(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "move refused",
+        ))
+    }
+
+    #[test]
+    fn corrupt_history_that_cannot_be_moved_aside_is_never_overwritten() {
+        let tmp = TempDir::new();
+        let mut store = Store::new(&tmp.0);
+        store.move_aside = failing_move;
+        let path = store.history_path();
+        fs::write(&path, b"{not json, but the only copy").unwrap();
+
+        let (mut h, status) = store.load_history(200);
+        assert!(
+            matches!(status, LoadStatus::CorruptNotMoved(_)),
+            "{status:?}"
+        );
+        assert!(h.is_empty());
+        assert!(store.history_blocked());
+
+        h.offer(Offer::text("new"), 50);
+        let err = store.save_history(&mut h).unwrap_err();
+        assert!(err.to_string().contains("not saving over it"), "{err}");
+        assert!(store.history_blocked());
+        assert_eq!(fs::read(&path).unwrap(), b"{not json, but the only copy");
+        assert!(
+            !tmp.0.join("history.json.tmp").exists(),
+            "nothing was written"
+        );
+        assert!(!tmp.0.join("history.json.corrupt").exists());
+    }
+
+    #[test]
+    fn failed_move_aside_is_retried_on_the_next_save() {
+        let tmp = TempDir::new();
+        let mut store = Store::new(&tmp.0);
+        store.move_aside = failing_move;
+        let path = store.history_path();
+        fs::write(&path, b"bad bytes").unwrap();
+        let (mut h, _) = store.load_history(200);
+        h.offer(Offer::text("new"), 50);
+        assert!(store.save_history(&mut h).is_err());
+        assert!(store.save_history(&mut h).is_err(), "still blocked");
+        assert_eq!(fs::read(&path).unwrap(), b"bad bytes");
+
+        // The move works again: the next save moves the file aside first, then saves.
+        store.move_aside = rename;
+        store.save_history(&mut h).unwrap();
+        assert!(!store.history_blocked());
+        let aside = tmp.0.join("history.json.corrupt");
+        assert_eq!(fs::read(&aside).unwrap(), b"bad bytes");
+        let (loaded, status) = store.load_history(200);
+        assert_eq!(status, LoadStatus::Loaded);
+        let texts: Vec<_> = loaded.items().iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, ["new"]);
     }
 
     #[test]

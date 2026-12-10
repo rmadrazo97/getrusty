@@ -14,9 +14,9 @@ use eframe::egui;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
-use super::state::{self, lock, Shared, View};
+use maccy_alternative::{name_and_version, APP_NAME};
 
-const NAME: &str = "Maccy alternative";
+use super::state::{self, lock, Shared, View};
 
 thread_local! {
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
@@ -33,6 +33,10 @@ pub fn create(ctx: egui::Context, shared: Shared) -> Result<(), String> {
     let settings = MenuItem::new("Settings", true, None);
     let quit = MenuItem::new("Quit", true, None);
     let menu = Menu::new();
+    // A disabled line at the top with the name and version: shown, not clickable.
+    let about = MenuItem::new(name_and_version(), false, None);
+    menu.append_items(&[&about, &PredefinedMenuItem::separator()])
+        .map_err(|e| e.to_string())?;
     if let Some(error) = &hotkey_error {
         // A disabled line at the top: shown, not clickable.
         let notice = MenuItem::new(hotkey_menu_text(error), false, None);
@@ -120,7 +124,7 @@ fn set_paused_look(paused: bool) {
 
 /// The tray tooltip: the app name, "(paused)" while paused, and a hotkey failure if any.
 fn tooltip(paused: bool, hotkey_error: Option<&str>) -> String {
-    let mut tip = NAME.to_owned();
+    let mut tip = APP_NAME.to_owned();
     if paused {
         tip.push_str(" (paused)");
     }
