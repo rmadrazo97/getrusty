@@ -1,0 +1,114 @@
+# Maccy alternative
+
+A small clipboard manager for macOS, Windows and Linux, written in Rust: an alternative to Maccy. It keeps a local history of the text you copy and opens a searchable popup with a global hotkey.
+
+- History of copied text, 200 items by default (1 to 10,000, in Settings). Copying the same text again moves it to the top instead of storing it twice.
+- Global hotkey opens a small popup with type-to-search (case-insensitive substring match).
+- Pin items to keep them on top; pinned items survive Clear and do not count toward the limit.
+- Tray or menu-bar icon: Open, Pause capturing, Clear, Settings, Quit.
+- Nothing is captured while capturing is paused. Items marked transient or concealed (for example by password managers) are skipped where the platform exposes that (macOS and Windows).
+- Optional auto-paste after picking an item (off by default).
+- History is stored on your machine only. The app makes no network connections.
+
+Version 0.1.0. Only text is captured; images and files are ignored.
+
+## Install
+
+Download the file for your system from the GitHub Releases page. The downloads are ready to run: you do not need Rust to use the app, only to build it from source.
+
+### macOS
+
+1. Unzip `maccy-alternative-<version>-macos-arm64.zip` (Apple silicon) or `maccy-alternative-<version>-macos-x86_64.zip` (Intel).
+2. Move `Maccy alternative.app` to Applications.
+3. The build is not signed or notarized, so macOS blocks it the first time. After the first launch it starts normally.
+   - macOS 14 and earlier: **right-click the app and choose Open**, then confirm Open.
+   - macOS 15 and later (right-click Open no longer offers the bypass): open the app once and dismiss the warning, then go to System Settings, **Privacy & Security**, scroll down to Security and click **Open Anyway** next to the message about Maccy alternative, and confirm. Or remove the download quarantine in Terminal: `xattr -dr com.apple.quarantine "/Applications/Maccy alternative.app"`.
+
+The app needs macOS 11 or later.
+
+The app has no Dock icon; look for the clipboard icon in the menu bar.
+
+Auto-paste needs Accessibility permission: open System Settings, Privacy & Security, Accessibility, and turn on Maccy alternative (add it with + if it is not listed). Without it, picking an item still copies it; you paste with Cmd+V yourself.
+
+### Windows
+
+Unzip `maccy-alternative-<version>-windows-x86_64.zip` and run `maccy-alternative.exe`. The icon appears in the notification area (it may be under the ^ arrow). SmartScreen may warn about an unknown publisher the first time: choose More info, then Run anyway.
+
+### Linux
+
+```sh
+tar -xzf maccy-alternative-<version>-linux-x86_64.tar.gz
+cd maccy-alternative-<version>-linux-x86_64
+install -Dm755 maccy-alternative ~/.local/bin/maccy-alternative
+install -Dm644 maccy-alternative.desktop ~/.local/share/applications/maccy-alternative.desktop
+install -Dm644 maccy-alternative.png ~/.local/share/icons/hicolor/256x256/apps/maccy-alternative.png
+```
+
+Make sure `~/.local/bin` is on your `PATH`. The app needs the GTK 3 and Ayatana AppIndicator runtime libraries (on Debian or Ubuntu: `sudo apt install libgtk-3-0 libayatana-appindicator3-1 libxdo3`). The global hotkey works on X11 only; on Wayland, open the popup from the tray icon.
+
+In Wayland sessions the app runs through XWayland (it is built for X11 only), because on native Wayland an app cannot hide, centre or keep its popup on top. GNOME needs the AppIndicator extension to show tray icons.
+
+## Hotkeys
+
+| Keys | Action |
+|---|---|
+| Cmd+Shift+C (macOS), Ctrl+Shift+C (Windows, Linux) | Open the popup |
+| Type | Filter the history |
+| Up, Down | Move the selection |
+| Enter | Copy the selected item and close the popup (and paste, if auto-paste is on) |
+| Esc | Close the popup |
+| Cmd+P (macOS), Ctrl+P (Windows, Linux) | Pin or unpin the selected item |
+| Cmd+Delete or Cmd+Backspace (macOS), Ctrl+Delete (Windows, Linux) | Delete the selected item |
+
+A click on a row also picks it; each row has small Pin and delete buttons. The hotkey is fixed in this version. Ctrl+Shift+C is also "copy" in many Linux terminals; while the app runs, the hotkey takes it.
+
+## Where data is stored
+
+History is saved in `history.json` and settings in `settings.json`, in:
+
+| OS | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/app.getrusty.maccy-alternative/` |
+| Windows | `%APPDATA%\getrusty\maccy-alternative\data\` |
+| Linux | `$XDG_DATA_HOME/maccy-alternative/` (usually `~/.local/share/maccy-alternative/`) |
+
+The Settings window shows the exact folder. History never leaves your machine: there is no sync, telemetry or update check. To start over, quit the app and delete the folder. If a file does not parse, it is renamed to `history.json.corrupt` (or `settings.json.corrupt`; an existing backup is kept and the next one gets `.corrupt.1`, `.corrupt.2`, ...) and the app starts empty. If `history.json` exists but cannot be read (for example, a permissions problem), it is left untouched and history is not saved until it can be read again; the app retries on every save and then keeps both the old and the new items. On macOS and Linux the data folder is private to your user (mode 0700) and the files are written with mode 0600.
+
+## Platform limits
+
+- Transient or concealed items are detected on macOS (`org.nspasteboard.TransientType`, `ConcealedType`, `AutoGeneratedType`) and Windows (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` set to 0, `Clipboard Viewer Ignore`). On Linux the clipboard library does not expose these markers, so they are not detected in 0.1.0; pause capturing before copying secrets.
+- The global hotkey does not work on Wayland. If the hotkey cannot be registered (for example, another app holds it), the tray menu and tooltip say so; Open in the tray still works.
+- Auto-paste on macOS needs Accessibility permission.
+
+## Building from source
+You need Rust (stable). On Linux, install the desktop libraries CI uses:
+
+```sh
+sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+  libxkbcommon-dev libx11-dev libxi-dev libxtst-dev libxdo-dev libgtk-3-dev \
+  libayatana-appindicator3-dev libwayland-dev libssl-dev pkg-config
+```
+
+Then, in `rewrites/maccy-alternative`:
+
+```sh
+cargo build --release --locked      # binary in target/release/
+cargo test --locked                 # core tests, no display needed
+cargo clippy --locked --all-targets -- -D warnings
+```
+
+To build a release asset like the release workflow does:
+
+```sh
+VERSION=0.1.0 bash scripts/package.sh x86_64-unknown-linux-gnu /tmp/out
+```
+
+Targets: `x86_64-unknown-linux-gnu` (`.tar.gz`), `aarch64-apple-darwin` and `x86_64-apple-darwin` (zipped `.app`), `x86_64-pc-windows-msvc` (`.zip`). Assets are named `maccy-alternative-<version>-<platform>.<ext>`.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). The icon is Rusty's own, drawn in code (`src/icon.rs`).
+
+## Credit
+
+Credit: inspired by Maccy (https://github.com/p0deje/Maccy, MIT license). Independent project, not affiliated with Maccy.
