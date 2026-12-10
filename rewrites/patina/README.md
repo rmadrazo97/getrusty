@@ -18,13 +18,15 @@ Download the file for your system from the GitHub Releases page. The downloads a
 
 ### macOS
 
-1. Unzip `patina-<version>-macos-arm64.zip` (Apple silicon) or `patina-<version>-macos-x86_64.zip` (Intel).
-2. Move `Patina.app` to Applications.
+1. Open `patina-<version>-macos-arm64.dmg` (Apple silicon) or `patina-<version>-macos-x86_64.dmg` (Intel).
+2. In the window that appears, double-click **Patina** to open it, or drag it onto the Applications folder first.
 3. The build is not signed or notarized, so macOS blocks it the first time. After the first launch it starts normally.
    - macOS 14 and earlier: **right-click the app and choose Open**, then confirm Open.
    - macOS 15 and later (right-click Open no longer offers the bypass): open the app once and dismiss the warning, then go to System Settings, **Privacy & Security**, scroll down to Security and click **Open Anyway** next to the message about Patina, and confirm. Or remove the download quarantine in Terminal: `xattr -dr com.apple.quarantine "/Applications/Patina.app"`.
 
 The app needs macOS 11 or later.
+
+The same app is also published as a zip (`patina-<version>-macos-arm64.zip` or `patina-<version>-macos-x86_64.zip`): unzip it and move `Patina.app` to Applications.
 
 The app has no Dock icon; look for the clipboard icon in the menu bar.
 
@@ -107,7 +109,7 @@ To build a release asset like the release workflow does:
 VERSION=0.2.0 bash scripts/package.sh x86_64-unknown-linux-gnu /tmp/out
 ```
 
-Targets: `x86_64-unknown-linux-gnu` (`.tar.gz`), `aarch64-apple-darwin` and `x86_64-apple-darwin` (zipped `.app`), `x86_64-pc-windows-msvc` (`.zip`). Assets are named `patina-<version>-<platform>.<ext>`.
+Targets: `x86_64-unknown-linux-gnu` (`.tar.gz`), `aarch64-apple-darwin` and `x86_64-apple-darwin` (a `.dmg` and a zipped `.app`; the dmg window gets its background from `assets/dmg-background.svg`), `x86_64-pc-windows-msvc` (`.zip`). Assets are named `patina-<version>-<platform>.<ext>`.
 
 ## Licence
 

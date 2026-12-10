@@ -8,6 +8,7 @@ pub mod annotate;
 pub mod app;
 pub mod capture;
 pub mod clipboard;
+pub mod dmg;
 pub mod export;
 pub mod geometry;
 pub mod hotkey;
