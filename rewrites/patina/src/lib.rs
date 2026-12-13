@@ -6,6 +6,7 @@ pub mod history;
 pub mod icon;
 pub mod migrate;
 pub mod search;
+pub mod self_install;
 pub mod settings;
 pub mod store;
 
