@@ -74,9 +74,19 @@ the first time.
 
 ### Windows 10 and 11 (`windows-x86_64`)
 
-1. Extract the zip and run `rusty-shot.exe`.
+1. Download `rusty-shot-<version>-windows-x86_64-setup.exe` and run it. It installs for your
+   user only, so it needs no administrator rights; the files go to
+   `%LOCALAPPDATA%\Programs\Rusty Shot`.
 2. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
-3. The icon appears in the notification area (you may need the ^ arrow to see it).
+3. Leave **Launch Rusty Shot** ticked on the last page to start it right away. Later, open it
+   from the Start menu (**Rusty Shot**, with Rusty's icon).
+4. The icon appears in the notification area (you may need the ^ arrow to see it).
+
+To uninstall, quit Rusty Shot from its tray menu, then use Settings, Apps, Installed apps,
+**Rusty Shot**, Uninstall (or Add or remove programs). Your settings are left in place.
+
+If you prefer not to install, extract `rusty-shot-<version>-windows-x86_64.zip` instead and run
+`rusty-shot.exe` from the extracted folder.
 
 ### Linux (`linux-x86_64`)
 
@@ -129,9 +139,11 @@ cargo test
 
 `scripts/package.sh <rust-target> <out-dir>` builds a release asset for
 `aarch64-apple-darwin`, `x86_64-apple-darwin` (a zipped `.app`), `x86_64-pc-windows-msvc`
-(a `.zip`) or `x86_64-unknown-linux-gnu` (a `.tar.gz`, and a `.deb` when `dpkg-deb` is
-installed). `VERSION` in the environment
-overrides the version.
+(a `.zip`, plus a `-setup.exe` installer from `scripts/installer.iss`) or
+`x86_64-unknown-linux-gnu` (a `.tar.gz`, and a `.deb` when `dpkg-deb` is installed).
+`VERSION` in the environment overrides the version.
+The installer needs Inno Setup 6.3 or later (`iscc` on `PATH`, `ISCC` set to its path, or the
+default install folder); without it the script prints a warning and writes only the zip.
 
 Screen capture uses the `xcap` crate, pinned to 0.4.1 with its `vendored` feature: later
 releases need the PipeWire development files on Linux, and this version builds with only the
