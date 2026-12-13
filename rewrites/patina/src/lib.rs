@@ -2,6 +2,7 @@
 //! settings and Rusty's icon. Nothing here needs a display or the system clipboard, so it is
 //! fully covered by unit tests.
 
+pub mod dmg;
 pub mod history;
 pub mod icon;
 pub mod migrate;

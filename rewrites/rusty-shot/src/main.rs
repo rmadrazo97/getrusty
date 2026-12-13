@@ -11,10 +11,15 @@ fn main() -> eframe::Result {
 }
 
 /// Runs a command-line option before any UI starts and returns its exit code; `None` starts the
-/// app. `--write-iconset <dir>.iconset` writes Rusty's icon for `iconutil` (scripts/package.sh).
+/// app. `--write-iconset <dir>.iconset` writes Rusty's icon for `iconutil` and
+/// `--write-dmg-background <path.png> <scale>` the disk image's background (scripts/package.sh).
 fn command(args: impl Iterator<Item = OsString>) -> Option<i32> {
     let args: Vec<OsString> = args.skip(1).collect();
-    if args.first()? != "--write-iconset" {
+    let option = args.first()?;
+    if option == "--write-dmg-background" {
+        return Some(write_dmg_background(&args[1..]));
+    }
+    if option != "--write-iconset" {
         return None;
     }
     Some(match rusty_shot::icon::run_iconset(args.into_iter()) {
@@ -24,6 +29,30 @@ fn command(args: impl Iterator<Item = OsString>) -> Option<i32> {
             2
         }
     })
+}
+
+/// Writes the dmg background at scale 1 or 2: 0 on success, 2 for bad arguments, 1 when the
+/// picture cannot be written.
+fn write_dmg_background(args: &[OsString]) -> i32 {
+    let [path, scale] = args else {
+        eprintln!("usage: rusty-shot --write-dmg-background <path.png> <scale>");
+        return 2;
+    };
+    let scale = match scale.to_str() {
+        Some("1") => 1,
+        Some("2") => 2,
+        _ => {
+            eprintln!("rusty-shot: the background scale must be 1 or 2");
+            return 2;
+        }
+    };
+    match rusty_shot::dmg::write(std::path::Path::new(path), scale) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("rusty-shot: {e}");
+            1
+        }
+    }
 }
 
 #[cfg(test)]
@@ -67,5 +96,52 @@ mod tests {
     #[test]
     fn write_iconset_without_a_folder_fails() {
         assert_eq!(command(args(&["rusty-shot", "--write-iconset"])), Some(2));
+    }
+
+    #[test]
+    fn write_dmg_background_writes_both_scales() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (scale, size) in [("1", (640, 400)), ("2", (1280, 800))] {
+            let path = tmp.path().join(format!("background-{scale}.png"));
+            let code = command(args(&[
+                "rusty-shot",
+                "--write-dmg-background",
+                path.to_str().unwrap(),
+                scale,
+            ]));
+            assert_eq!(code, Some(0));
+            let img = image::open(&path).unwrap();
+            assert_eq!((img.width(), img.height()), size);
+        }
+    }
+
+    #[test]
+    fn write_dmg_background_rejects_bad_arguments() {
+        let bad: [&[&str]; 6] = [
+            &[],
+            &["bg.png"],
+            &["bg.png", "1", "extra"],
+            &["bg.png", "0"],
+            &["bg.png", "3"],
+            &["bg.png", "big"],
+        ];
+        for rest in bad {
+            let mut list = vec!["rusty-shot", "--write-dmg-background"];
+            list.extend_from_slice(rest);
+            assert_eq!(command(args(&list)), Some(2), "{rest:?}");
+        }
+    }
+
+    #[test]
+    fn write_dmg_background_reports_a_write_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("no-such-folder").join("bg.png");
+        let code = command(args(&[
+            "rusty-shot",
+            "--write-dmg-background",
+            path.to_str().unwrap(),
+            "1",
+        ]));
+        assert_eq!(code, Some(1));
     }
 }
